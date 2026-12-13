@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Extra Info.plist entries that Xcode's build settings can't express.
+     Xcode merges these with the ones it generates from the project settings. -->
+<plist version="1.0">
+<dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Ellie listens to the other people on your calls so it can write a transcript and notes, right on your Mac. No bot joins and no audio is saved.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Ellie names your meeting notes after the calendar event happening when you start them. It only reads event titles, and only on this Mac.</string>
+</dict>
+</plist>

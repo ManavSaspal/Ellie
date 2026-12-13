@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+
+# Xcode per-user state (window layout, breakpoints, schemes you haven't shared)
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Build output
+build/
+DerivedData/
+*.dSYM
+*.dSYM.zip
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Packaged builds for friends
+*.dmg
+*.zip
+
+# Local secrets or signing config, if we ever add any
+*.local.xcconfig
+design-handoff/
+
+# Private notes for Claude Code, kept on this Mac only
+CLAUDE.md
