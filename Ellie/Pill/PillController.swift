@@ -26,7 +26,7 @@ final class PillController {
 
     init() {
         panel = NSPanel(
-            contentRect: CGRect(origin: .zero, size: size),
+            contentRect: CGRect(origin: .zero, size: CGSize(width: 160, height: 64)),   // resized when shown
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
