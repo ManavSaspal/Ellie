@@ -2,14 +2,15 @@ import AppKit
 import SwiftUI
 
 /// The small icons Ellie shows in the menu bar, drawn by hand like the rest
-/// of the app: a mic when idle, a mic with sound waves while listening or
+/// of the app: Ellie's face when idle, a mic with sound waves while listening or
 /// recording a meeting, and a thought cloud while thinking.
 ///
 /// Menu bar icons are "template" images: drawn in black only, which macOS
 /// then tints black or white to match the menu bar. The mics live in
 /// Assets.xcassets/MenuBar; the cloud is drawn below.
 enum MenuBarIcon {
-    static let idle = icon("menubar-idle", width: 18, label: "Ellie")
+    /// Ellie's face, in outline (a heavier-lined copy of ellie-face-lines).
+    static let idle = icon("menubar-ellie", width: 24, label: "Ellie")
     static let listening = icon("menubar-listening", width: 24, label: "Listening")
     static let thinking = thoughtCloud()
 
