@@ -196,6 +196,12 @@ final class DictationKeyMonitor {
         if gestures.otherKeyPressed() { holdTimer?.cancel() }
     }
 
+    /// Dictation was started without the key (Undo after Esc). One tap stops it.
+    func lockOn() {
+        holdTimer?.cancel()
+        gestures.lockOn()
+    }
+
     /// Dictation didn't start after all (no mic access, still getting ready).
     /// Forget the hold or double-tap, so the next press starts fresh instead
     /// of being taken as "stop".

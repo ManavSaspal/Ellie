@@ -65,6 +65,9 @@ final class AppState {
     /// Results of dictations that finished while you were busy with a newer
     /// one. They're copied, with a nudge, once you're done.
     @ObservationIgnored private var lateResults: [String] = []
+    /// Words from a cancelled dictation that Undo picked back up: they go in
+    /// front of what you say next.
+    @ObservationIgnored private var carriedOver: [Int: String] = [:]
 
     /// How many dictations are finishing in the background (after Esc, or
     /// because a newer one started).
@@ -208,6 +211,17 @@ final class AppState {
                                     : "\(count) earlier dictations ready. ⌘V pastes the latest")
     }
 
+    /// Undo after Esc: start listening again, locked on, keeping what you'd
+    /// already said. Tap the key to finish, and it's all typed together.
+    private func resume(after earlier: String) {
+        guard !isBusy else { return }
+        startListening()
+        guard dictation == .listening else { return }
+        carriedOver[generation] = earlier
+        DictationKeyMonitor.shared.lockOn()
+        dictationLog.info("dictation \(self.generation): picked up again after Undo")
+    }
+
     /// True while this dictation is still the one the pill is showing.
     private func isCurrent(_ number: Int) -> Bool {
         number == generation && !letGo.contains(number)
@@ -234,7 +248,10 @@ final class AppState {
                 let kind = AppKind.frontmost()
                 let appName = NSWorkspace.shared.frontmostApplication?.localizedName
                 let target = NSWorkspace.shared.frontmostApplication?.processIdentifier
-                let raw = try await session.finish()
+                let heard = try await session.finish()
+                // After Undo, the words from before you pressed Esc come first.
+                let raw = [carriedOver.removeValue(forKey: number), heard]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
                 dictationLog.info("dictation \(number): transcribed \(raw.count) characters")
                 // Saved straight away, before the AI step, so it's never lost.
                 let saved = raw.isEmpty ? nil : DictationHistory.shared.add(original: raw, final: raw, app: chat?.name ?? appName)
@@ -323,23 +340,28 @@ final class AppState {
         dictationLog.info("dictation \(number): copied instead of typed (\(String(describing: reason), privacy: .public))")
         if isCurrent(number) {
             dictation = .idle
+        } else if reason == .discarded {
+            // You cancelled it and moved on. It's in your history; no need to interrupt.
+            return
         } else if isBusy {
             // You're on the next dictation already. Don't touch the clipboard
             // mid-dictation: copy it with a nudge once you're done.
             lateResults.append(text)
             return
         }
+        if reason == .discarded {
+            // Like Wispr: a few seconds to change your mind. Undo picks the
+            // recording back up where you left off. Nothing goes on the clipboard.
+            pill?.showNotice(reason.message, action: ("Undo", { [weak self] in self?.resume(after: text) }),
+                             for: .seconds(5))
+            return
+        }
+        // Ellie couldn't type it: copy it and say so.
         lastTranscript = text
         TextInserter.copy(text)
-        // Esc already played the error sound. A late arrival is good news, not an error.
-        if reason != .discarded && reason != .ready { DictationSounds.play(.error) }
-        if reason == .discarded {
-            // Like Wispr: a few seconds to change your mind. Undo types it where your cursor is.
-            pill?.showNotice(reason.message, action: ("Undo", { Task { await TextInserter.insert(text) } }),
-                             for: .seconds(5))
-        } else {
-            pill?.showNotice(reason.message)
-        }
+        // A late arrival is good news, not an error.
+        if reason != .ready { DictationSounds.play(.error) }
+        pill?.showNotice(reason.message)
     }
 
     // MARK: Split into messages

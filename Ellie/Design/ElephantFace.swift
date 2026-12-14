@@ -8,11 +8,14 @@ import SwiftUI
 /// visible on a dark window.
 struct ElephantFace: View {
     var width: CGFloat = 150
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
             Image("ellie-face-fill").renderingMode(.template).resizable().interpolation(.high)
-                .foregroundStyle(Color.elephantBlue)
+                // In dark mode the outline turns cream, so the light blue fill
+                // is toned down to let it stand out.
+                .foregroundStyle(Color.elephantBlue.opacity(colorScheme == .dark ? 0.32 : 1))
             Image("ellie-face-lines").renderingMode(.template).resizable().interpolation(.high)
                 .foregroundStyle(Color.ink)
         }

@@ -86,6 +86,14 @@ nonisolated struct KeyGestures: Sendable {
         return nil
     }
 
+    /// Dictation was turned on without the key (Undo after Esc): treat it as
+    /// locked, so one tap stops it.
+    mutating func lockOn() {
+        isLocked = true
+        isHolding = false
+        lastTapReleased = nil
+    }
+
     /// Dictation was cancelled (Esc). Forget any hold or lock; if the key is
     /// still held, its release does nothing.
     mutating func cancel() {

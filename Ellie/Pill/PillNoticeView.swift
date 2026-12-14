@@ -33,8 +33,7 @@ struct PillNoticeView: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, actionTitle == nil ? 18 : 7)
-        .frame(height: 40)
-        .background(Color.liveInk, in: Capsule())
+        .pillCapsule()
         .overlay(alignment: .bottomLeading) {
             // With a button, a bar shows how long you have to press it.
             if actionTitle != nil {
@@ -46,8 +45,6 @@ struct PillNoticeView: View {
                 }
             }
         }
-        .overlay(Capsule().strokeBorder(Color.paper.opacity(0.12)))   // an edge on dark wallpapers
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             withAnimation(.linear(duration: seconds)) { remaining = 0 }

@@ -18,11 +18,19 @@ struct PillView: View {
                     .padding(.horizontal, 20)
             }
         }
-        .frame(height: 40)
-        .background(Color.liveInk, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.paper.opacity(0.12)))   // an edge on dark wallpapers
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .pillCapsule()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension View {
+    /// The pill's look: an ink capsule 40pt tall. Shared by the waveform chip
+    /// and the message chip, so they're always exactly the same size.
+    func pillCapsule() -> some View {
+        frame(height: 40)
+            .background(Color.liveInk, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.paper.opacity(0.12)))   // an edge on dark wallpapers
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
     }
 }
 
