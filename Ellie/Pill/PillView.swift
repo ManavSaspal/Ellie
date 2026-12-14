@@ -5,10 +5,18 @@ import SwiftUI
 /// The capsule stays dark in dark mode too, because lime needs ink behind it.
 struct PillView: View {
     let state: AppState.Dictation
+    /// Standing upright, for the left and right edges of the screen.
+    var vertical = false
     /// For previews and snapshots, a fixed loudness instead of the real mic.
     var previewLevel: Float? = nil
 
     var body: some View {
+        capsule
+            .rotationEffect(.degrees(vertical ? 90 : 0))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var capsule: some View {
         Group {
             if state == .transcribing {
                 ThinkingDots()
@@ -19,7 +27,6 @@ struct PillView: View {
             }
         }
         .pillCapsule()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

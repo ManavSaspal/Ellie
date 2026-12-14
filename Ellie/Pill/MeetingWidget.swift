@@ -1,20 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// A small floating capsule on the right edge of the screen while a meeting
-/// records, Granola style: Ellie's mark and bars that move with the voices.
-/// Click it to open your notes; hover to reveal a stop button. Drag it
-/// anywhere. It hides while Ellie's own window is in front.
+/// A small floating capsule while a meeting records, Granola style: Ellie's
+/// mark and bars that move with the voices. Click it to open your notes;
+/// hover to reveal a stop button. It sits at your Ellie spot, with the
+/// dictation pill: flat at the bottom, upright on the left or right edge.
+/// It hides while Ellie's own window is in front.
 final class MeetingWidget {
     private var panel: NSPanel?
+    private var spotObserver: NSObjectProtocol?
     var onOpen: () -> Void = {}
     var onEnd: () -> Void = {}
 
     var isShowing: Bool { panel != nil }
 
+    /// True while any meeting widget is up, so the dictation pill makes room.
+    private(set) static var isOnScreen = false
+
+    /// Its size at a spot, shadow room included.
+    static func size(at spot: FloatingSpot) -> CGSize {
+        spot.isSide ? CGSize(width: 64, height: 168) : CGSize(width: 168, height: 64)
+    }
+
     func show() {
         guard panel == nil else { return }
-        let size = CGSize(width: 64, height: 168)
+        let spot = FloatingSpot.saved
+        let size = Self.size(at: spot)
         let panel = DraggablePanel(contentRect: CGRect(origin: .zero, size: size),
                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
@@ -23,23 +34,41 @@ final class MeetingWidget {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.isMovableByWindowBackground = true
-        panel.contentView = NSHostingView(rootView: MeetingWidgetView(
-            onOpen: { [weak self] in self?.onOpen() },
-            onEnd: { [weak self] in self?.onEnd() }
-        ))
+        panel.contentView = NSHostingView(rootView: view(at: spot))
         if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(CGPoint(x: screen.maxX - size.width - 6, y: screen.midY - size.height / 2))
+            panel.setFrameOrigin(spot.origin(for: size, on: screen))
         }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.2; panel.animator().alphaValue = 1 }
         self.panel = panel
+        Self.isOnScreen = true
+        // Follow the pill when you drag it to another spot.
+        spotObserver = NotificationCenter.default.addObserver(forName: FloatingSpot.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.moveToSpot() }
+        }
     }
 
     func hide() {
         panel?.orderOut(nil)
         panel = nil
+        Self.isOnScreen = false
+        if let spotObserver { NotificationCenter.default.removeObserver(spotObserver) }
+        spotObserver = nil
+    }
+
+    private func view(at spot: FloatingSpot) -> MeetingWidgetView {
+        MeetingWidgetView(horizontal: !spot.isSide,
+                          onOpen: { [weak self] in self?.onOpen() },
+                          onEnd: { [weak self] in self?.onEnd() })
+    }
+
+    private func moveToSpot() {
+        guard let panel, let screen = NSScreen.main?.visibleFrame else { return }
+        let spot = FloatingSpot.saved
+        let size = Self.size(at: spot)
+        panel.contentView = NSHostingView(rootView: view(at: spot))
+        panel.setFrame(CGRect(origin: spot.origin(for: size, on: screen), size: size), display: true)
     }
 }
 
@@ -49,20 +78,26 @@ private final class DraggablePanel: NSPanel {
 }
 
 struct MeetingWidgetView: View {
+    /// Lying flat, for the bottom of the screen. Upright on the side edges.
+    var horizontal = false
     let onOpen: () -> Void
     let onEnd: () -> Void
     @State private var hovering = false
 
+    private var layout: AnyLayout {
+        horizontal ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
+    }
+
     var body: some View {
-        VStack(spacing: 12) {
+        layout {
             Button(action: onOpen) {
-                VStack(spacing: 12) {
+                layout {
                     Image(nsImage: MenuBarIcon.recording)
                         .renderingMode(.template)
                         .foregroundStyle(Color.paper)
                     MeetingLevelBars()
                 }
-                .frame(width: 44)
+                .frame(width: horizontal ? nil : 44, height: horizontal ? 44 : nil)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -80,8 +115,8 @@ struct MeetingWidgetView: View {
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.vertical, 16)
-        .frame(width: 48)
+        .padding(horizontal ? .horizontal : .vertical, 16)
+        .frame(width: horizontal ? nil : 48, height: horizontal ? 48 : nil)
         .background(Color.liveInk, in: Capsule())   // stays dark in dark mode, so the lime reads
         .overlay(Capsule().strokeBorder(Color.paper.opacity(0.12)))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)

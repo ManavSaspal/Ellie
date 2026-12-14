@@ -172,10 +172,18 @@ final class CallPromptCard {
         panel.hasShadow = false
         panel.contentView = hosting
         if let screen = NSScreen.main?.visibleFrame {
-            // The view has 20pt of shadow room at the sides and 12pt on top, so
-            // this leaves the card itself 12pt from the right edge and 16pt
-            // below the menu bar.
-            panel.setFrameOrigin(CGPoint(x: screen.maxX - size.width + 8, y: screen.maxY - size.height + 4))
+            // At your Ellie spot, with the pill and the meeting widget. The view
+            // has 20pt of shadow room at the sides, so tuck that past the edge.
+            // Above (or, on the side edges, beside) where the dictation pill shows, so the two never overlap.
+            let spot = FloatingSpot.saved
+            let pillRoom: CGFloat = spot.isSide ? 80 + size.height / 2 : 44
+            var origin = spot.origin(for: size, on: screen, stacked: pillRoom)
+            switch spot {
+            case .left: origin.x -= 14
+            case .right: origin.x += 14
+            case .bottom: break
+            }
+            panel.setFrameOrigin(origin)
         }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -239,6 +247,19 @@ struct CallPromptView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 22))
+        // A clear way out, same as "Not now".
+        .overlay(alignment: .topTrailing) {
+            Button(action: onDismiss) {
+                DoodleIcon(.close, size: 12)
+                    .foregroundStyle(Color.muted)
+                    .frame(width: 24, height: 24)
+                    .background(Color.ink.opacity(0.06), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close")
+            .padding(8)
+        }
         // The shadow goes on the card's shape only, so text and buttons inside stay crisp.
         .background(
             RoundedRectangle(cornerRadius: EllieRadius.card, style: .continuous)
