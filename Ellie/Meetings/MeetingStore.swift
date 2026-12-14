@@ -70,6 +70,8 @@ final class MeetingStore {
 
     /// Meetings whose AI notes are being written right now.
     private(set) var writingNotes: Set<String> = []
+    /// Meetings whose AI notes will be written once the internet is back.
+    private var waitingForInternet: Set<String> = []
     /// Why writing notes failed, per meeting.
     private(set) var notesProblems: [String: String] = [:]
     /// A stronger model than dictation uses: notes are worth a short wait.
@@ -94,6 +96,16 @@ final class MeetingStore {
             let notes = try await MeetingNotesWriter.write(meeting, template: notesTemplate, with: notesProvider)
             update(id) { $0.aiNotes = notes }
             save(id)
+        } catch AIProviderError.offline {
+            // Your notes and transcript are already saved. Write the AI notes once the internet is back.
+            notesProblems[id] = "You're offline. Your notes and transcript are saved, and the AI notes will be written as soon as you're back online."
+            if !waitingForInternet.contains(id) {
+                waitingForInternet.insert(id)
+                Connectivity.whenOnline { [weak self] in
+                    self?.waitingForInternet.remove(id)
+                    Task { await self?.writeNotes(for: id) }
+                }
+            }
         } catch {
             notesProblems[id] = error.localizedDescription
         }
