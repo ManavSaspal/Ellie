@@ -1,5 +1,9 @@
 import AppKit
 import CoreGraphics
+import os
+
+/// Key events Ellie acts on, for Console.app (filter by "Ellie"). Never which letters you type.
+nonisolated private let keyLog = Logger(subsystem: "com.saathvika.Ellie", category: "keys")
 
 /// The key you hold to dictate. Changeable in Settings.
 enum DictationKey: String, CaseIterable, Identifiable, Sendable {
@@ -77,7 +81,8 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
 /// keyboard events as they happen. Normal app shortcuts can't tell the left
 /// Option key from the right one, but an event tap can. Ellie only looks at
 /// the dictation key and passes every key through unchanged, so your typing
-/// is never blocked or altered.
+/// is never blocked or altered. The one exception: while you're dictating,
+/// Esc cancels the dictation and isn't passed on.
 ///
 /// macOS only allows event taps for apps you've granted Accessibility.
 final class DictationKeyMonitor {
@@ -89,6 +94,9 @@ final class DictationKeyMonitor {
     /// Called when dictation should stop: the key was let go after a hold, or
     /// tapped again after a double-tap lock.
     var onHoldEnd: (() -> Void)?
+
+    /// Called when Esc is pressed while dictating: throw this one away.
+    var onCancel: (() -> Void)?
 
     /// True while dictation is locked on by a double tap.
     var isLocked: Bool { gestures.isLocked }
@@ -129,6 +137,8 @@ final class DictationKeyMonitor {
 
     // Values the event tap reads on its own background thread.
     nonisolated(unsafe) static var watchedKey: DictationKey = .saved
+    /// True while Ellie is listening or working on what you said, so Esc cancels it.
+    nonisolated(unsafe) static var escapeCancels = false
     nonisolated(unsafe) static var tapPort: CFMachPort?
 
     private init() {}
@@ -176,6 +186,7 @@ final class DictationKeyMonitor {
         holdTimer?.cancel()
         let now = clock.now - started
         let event = down ? gestures.pressed(at: now) : gestures.released(at: now)
+        keyLog.info("dictation key \(down ? "down" : "up"): \(String(describing: event)), locked: \(self.gestures.isLocked)")
         handle(event)
     }
 
@@ -183,6 +194,27 @@ final class DictationKeyMonitor {
         // Another key pressed before the hold kicked in: the key is being used
         // as a normal modifier (Option+E, Cmd+C), so this isn't dictation.
         if gestures.otherKeyPressed() { holdTimer?.cancel() }
+    }
+
+    /// Dictation was started without the key (Undo after Esc). One tap stops it.
+    func lockOn() {
+        holdTimer?.cancel()
+        gestures.lockOn()
+    }
+
+    /// Dictation didn't start after all (no mic access, still getting ready).
+    /// Forget the hold or double-tap, so the next press starts fresh instead
+    /// of being taken as "stop".
+    func dictationDidNotStart() {
+        holdTimer?.cancel()
+        gestures.cancel()
+    }
+
+    fileprivate func escapePressed() {
+        keyLog.info("Esc: cancelling dictation")
+        holdTimer?.cancel()
+        gestures.cancel()
+        onCancel?()
     }
 
     private func handle(_ event: KeyGestures.Event?) {
@@ -215,6 +247,7 @@ nonisolated private func handleKeyEvent(
 
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        keyLog.error("event tap was switched off by macOS (\(type.rawValue)); turning it back on")
         // macOS can switch a tap off if it ever runs slowly. Turn it back on.
         if let port = DictationKeyMonitor.tapPort {
             CGEvent.tapEnable(tap: port, enable: true)
@@ -230,6 +263,16 @@ nonisolated private func handleKeyEvent(
         }
 
     case .keyDown:
+        if event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+            keyLog.info("Esc pressed, dictating: \(DictationKeyMonitor.escapeCancels)")
+        }
+        if DictationKeyMonitor.escapeCancels, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { DictationKeyMonitor.shared.escapePressed() }
+            }
+            // Swallow this Esc, so it doesn't also close something in the app you're in.
+            return nil
+        }
         guard keyIsDown else { break }
         DispatchQueue.main.async {
             MainActor.assumeIsolated { DictationKeyMonitor.shared.otherKeyPressed() }

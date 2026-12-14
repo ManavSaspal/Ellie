@@ -125,7 +125,51 @@ enum TextInserter {
         up.post(tap: .cghidEventTap)
     }
 
-    /// Copies text to the clipboard normally, for the "Copy last dictation" menu item.
+    // MARK: Is there somewhere to type?
+
+    /// Roles macOS uses for places you can type.
+    private static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+    /// Whether the thing in focus right now takes text. `false` only when
+    /// macOS clearly says it doesn't (a button, a list, a web page with no
+    /// field selected). `nil` when the app doesn't say, and then Ellie pastes
+    /// as usual, so apps with patchy accessibility keep working.
+    static func focusAcceptsText() -> Bool? {
+        let system = AXUIElementCreateSystemWide()
+        // Each question goes to the app you're in. If it's busy, give up quickly
+        // (and paste as usual) instead of waiting the default 6 seconds per question.
+        AXUIElementSetMessagingTimeout(system, 0.25)
+        var value: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+        guard result == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            dictationLog.info("text box check: no focused element (AX error \(result.rawValue)), pasting as usual")
+            return nil
+        }
+        let element = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        let role = attribute(kAXRoleAttribute, of: element) as? String ?? "?"
+        let subrole = attribute(kAXSubroleAttribute, of: element) as? String ?? "-"
+        dictationLog.info("text box check: focused \(role, privacy: .public) / \(subrole, privacy: .public)")
+
+        if let role = attribute(kAXRoleAttribute, of: element) as? String, textRoles.contains(role) { return true }
+        // Text boxes on web pages and in Electron apps say they're editable instead.
+        if attribute("AXEditable", of: element) as? Bool == true { return true }
+        var settable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue {
+            return true
+        }
+        if attribute(kAXSelectedTextRangeAttribute, of: element) != nil { return true }
+        return false
+    }
+
+    private static func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    /// Copies text to the clipboard normally, for the "Copy last dictation" menu
+    /// item and when Ellie couldn't type it. A normal copy (not marked
+    /// temporary), so it also lands in clipboard history.
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
