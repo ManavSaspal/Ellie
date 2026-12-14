@@ -9,7 +9,7 @@ struct OnboardingView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     enum Step: Int, CaseIterable {
-        case welcome, microphone, accessibility, callAudio, claude, style, cleanup, dictionary, tryIt
+        case welcome, microphone, accessibility, callAudio, claude, languages, style, cleanup, dictionary, tryIt
     }
 
     @State private var step: Step = .welcome
@@ -148,6 +148,14 @@ struct OnboardingView: View {
                 }
             }
 
+        case .languages:
+            StepText(
+                title: .marker("Which ", "languages", "?", size: 38, tracking: -1.8),
+                message: "Ellie always understands English. If you speak Hindi, or mix Hindi and English, add Hinglish. It downloads a speech model once, and you can keep setting up while it does."
+            ) {
+                LanguagesPicker(showsRemove: false)
+            }
+
         case .style:
             StepText(
                 title: .marker("Your ", "style", ".", size: 38, tracking: -1.8),
@@ -230,6 +238,7 @@ struct OnboardingView: View {
         case .accessibility: accessibilityAllowed ? "Continue" : "Skip for now"
         case .callAudio: callAudioAsked ? "Continue" : "Skip for now"
         case .claude: claude == .ready ? "Continue" : "Skip for now"
+        case .languages: HinglishSetup.shared.isOn ? "Continue" : "Skip for now"
         case .style, .cleanup, .dictionary: "Continue"
         case .tryIt: "Finish"
         }
