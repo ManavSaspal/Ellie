@@ -12,7 +12,7 @@ import Foundation
 ///
 /// It starts when Hinglish is ready (at launch, or when the model finishes
 /// downloading) and stops when Hinglish is turned off, when Ellie quits, or
-/// after 10 minutes without a dictation, to give the memory back. The next
+/// after a minute without a dictation, to give the memory back. The next
 /// Hinglish dictation starts it again. If it isn't there when needed,
 /// `WhisperCLI` runs whisper-cli once instead, so no dictation is lost.
 final class WhisperServer {
@@ -30,7 +30,7 @@ final class WhisperServer {
     private var inFlight = 0
 
     init(model: URL = WhisperModel.file, executable: URL? = WhisperServer.findExecutable(),
-         idleTimeout: Duration = .seconds(600)) {
+         idleTimeout: Duration = .seconds(60)) {
         self.model = model
         self.executable = executable
         self.idleTimeout = idleTimeout
