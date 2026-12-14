@@ -4,7 +4,7 @@ An elephant never forgets.
 
 Ellie is a native macOS menu bar app that does two jobs:
 
-1. **Dictation.** Hold the right Option key, speak, let go, and clean text is typed wherever your cursor is.
+1. **Dictation.** Hold the right Option key, speak, let go, and clean text is typed wherever your cursor is. Or double-tap it to keep listening hands-free, and tap once more to stop. The key can be right Option, right Command or Fn, in Settings.
 2. **Meeting notes.** Records your mic and the other side of a call (no bot joins), shows a live transcript next to your own rough notes, and turns both into structured notes when the meeting ends.
 
 Everything stays on your Mac. Speech is transcribed on-device, and the AI step runs through your own Claude Code login. No accounts, no servers, no telemetry.

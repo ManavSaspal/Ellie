@@ -36,6 +36,7 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    DictationKeyOptions(key: dictationKey)
                     SettingsDivider()
                     SettingsRow("Split into messages", detail: "In WhatsApp, Messages, Slack and other chat apps, send one dictation as several messages. Say \"new message\" to split anywhere.") {
                         Toggle("", isOn: $splitMessages).labelsHidden()

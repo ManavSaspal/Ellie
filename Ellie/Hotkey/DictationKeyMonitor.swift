@@ -5,6 +5,7 @@ import CoreGraphics
 enum DictationKey: String, CaseIterable, Identifiable, Sendable {
     case rightOption
     case rightCommand
+    case fn
 
     var id: String { rawValue }
 
@@ -12,6 +13,7 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rightOption: "Right Option ⌥"
         case .rightCommand: "Right Command ⌘"
+        case .fn: "Fn 🌐"
         }
     }
 
@@ -20,6 +22,7 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rightOption: "right Option"
         case .rightCommand: "right Command"
+        case .fn: "Fn"
         }
     }
 
@@ -28,14 +31,17 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rightOption: 61
         case .rightCommand: 54
+        case .fn: 63
         }
     }
 
     /// The flag bit macOS sets while this key (the right one, not the left) is down.
+    /// Fn has only one side, so this is simply its own flag.
     nonisolated var rightFlag: UInt64 {
         switch self {
         case .rightOption: 0x40
         case .rightCommand: 0x10
+        case .fn: 0x800000
         }
     }
 
@@ -44,6 +50,7 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rightOption: 0x20
         case .rightCommand: 0x08
+        case .fn: 0
         }
     }
 
@@ -52,6 +59,7 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rightOption: .maskAlternate
         case .rightCommand: .maskCommand
+        case .fn: .maskSecondaryFn
         }
     }
 
@@ -75,10 +83,29 @@ enum DictationKey: String, CaseIterable, Identifiable, Sendable {
 final class DictationKeyMonitor {
     static let shared = DictationKeyMonitor()
 
-    /// Called when the key has been held long enough to count as a hold.
+    /// Called when dictation should start: the key has been held long enough
+    /// to count as a hold, or it was double-tapped to lock.
     var onHoldStart: (() -> Void)?
-    /// Called when the key is released after a hold.
+    /// Called when dictation should stop: the key was let go after a hold, or
+    /// tapped again after a double-tap lock.
     var onHoldEnd: (() -> Void)?
+
+    /// True while dictation is locked on by a double tap.
+    var isLocked: Bool { gestures.isLocked }
+
+    /// Double-tap the key to keep listening without holding it. Saved between launches.
+    var doubleTapLocks: Bool {
+        get { gestures.doubleTapLocks }
+        set {
+            gestures.doubleTapLocks = newValue
+            Self.savedDoubleTapLocks = newValue
+        }
+    }
+
+    static var savedDoubleTapLocks: Bool {
+        get { UserDefaults.standard.object(forKey: "doubleTapLocks") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "doubleTapLocks") }
+    }
 
     private(set) var isRunning = false
 
@@ -95,10 +122,10 @@ final class DictationKeyMonitor {
     /// and the key used with another key (like Option+E for é), are ignored.
     private let holdDelay: Duration = .milliseconds(200)
 
-    private var isDown = false
-    private var isHolding = false
-    private var usedWithAnotherKey = false
+    private var gestures = KeyGestures(doubleTapLocks: DictationKeyMonitor.savedDoubleTapLocks)
     private var holdTimer: Task<Void, Never>?
+    private let clock = ContinuousClock()
+    private let started = ContinuousClock.now
 
     // Values the event tap reads on its own background thread.
     nonisolated(unsafe) static var watchedKey: DictationKey = .saved
@@ -146,34 +173,30 @@ final class DictationKeyMonitor {
     // MARK: Called on the main thread by the event tap
 
     fileprivate func keyChanged(down: Bool) {
-        if down {
-            guard !isDown else { return }
-            isDown = true
-            usedWithAnotherKey = false
-            holdTimer?.cancel()
-            holdTimer = Task { [weak self, holdDelay] in
-                try? await Task.sleep(for: holdDelay)
-                guard let self, !Task.isCancelled, self.isDown, !self.usedWithAnotherKey else { return }
-                self.isHolding = true
-                self.onHoldStart?()
-            }
-        } else {
-            guard isDown else { return }
-            isDown = false
-            holdTimer?.cancel()
-            if isHolding {
-                isHolding = false
-                onHoldEnd?()
-            }
-        }
+        holdTimer?.cancel()
+        let now = clock.now - started
+        let event = down ? gestures.pressed(at: now) : gestures.released(at: now)
+        handle(event)
     }
 
     fileprivate func otherKeyPressed() {
         // Another key pressed before the hold kicked in: the key is being used
         // as a normal modifier (Option+E, Cmd+C), so this isn't dictation.
-        guard isDown, !isHolding else { return }
-        usedWithAnotherKey = true
-        holdTimer?.cancel()
+        if gestures.otherKeyPressed() { holdTimer?.cancel() }
+    }
+
+    private func handle(_ event: KeyGestures.Event?) {
+        switch event {
+        case .startHoldTimer:
+            holdTimer = Task { [weak self, holdDelay] in
+                try? await Task.sleep(for: holdDelay)
+                guard let self, !Task.isCancelled else { return }
+                self.handle(self.gestures.holdTimerFired())
+            }
+        case .start: onHoldStart?()
+        case .stop: onHoldEnd?()
+        case nil: break
+        }
     }
 }
 
