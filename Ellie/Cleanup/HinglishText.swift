@@ -6,10 +6,62 @@ import Foundation
 /// letters. It's accurate but stiff ("isako ham aise karate hain").
 /// Step two, at Medium cleanup: Claude respells those words the way people
 /// type them ("isko hum aise karte hain"). If Claude can't, step one stands.
+///
+/// Whisper sometimes writes a Hindi word in Urdu letters (कर as کر). Those are
+/// handled too, so they never reach you in the wrong script.
 enum HinglishText {
+    /// Urdu (Arabic-script) letters and punctuation.
+    private static let urduPattern = "[\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]+"
+
+    /// Everyday Hindi words Whisper writes in Urdu letters, in both scripts.
+    /// Urdu leaves out short vowels, so these can't be spelled out by rule.
+    private static let urduWords: [String: (roman: String, devanagari: String)] = [
+        "کر": ("kar", "कर"), "کو": ("ko", "को"), "ہے": ("hai", "है"), "ہیں": ("hain", "हैं"),
+        "میں": ("main", "मैं"), "کی": ("ki", "की"), "کا": ("ka", "का"), "کے": ("ke", "के"),
+        "سے": ("se", "से"), "نہیں": ("nahi", "नहीं"), "اور": ("aur", "और"), "بھی": ("bhi", "भी"),
+        "تو": ("to", "तो"), "یہ": ("ye", "ये"), "وہ": ("woh", "वो"), "کیا": ("kya", "क्या"),
+        "ہو": ("ho", "हो"), "دو": ("do", "दो"), "لے": ("le", "ले"), "دے": ("de", "दे"),
+        "ہم": ("hum", "हम"), "تم": ("tum", "तुम"), "آپ": ("aap", "आप"), "بات": ("baat", "बात"),
+        "کام": ("kaam", "काम"), "ابھی": ("abhi", "अभी"), "کل": ("kal", "कल"), "تھا": ("tha", "था"),
+        "ٹھیک": ("theek", "ठीक"), "چل": ("chal", "चल"), "اچھا": ("accha", "अच्छा"), "ہاں": ("haan", "हाँ"),
+    ]
+
+    /// Urdu-letter words: known ones from the list, others spelled out as best
+    /// as possible (Claude tidies those at Medium).
+    static func replaceUrdu(_ text: String, devanagari: Bool) -> String {
+        guard let words = try? NSRegularExpression(pattern: urduPattern) else { return text }
+        // Urdu full stop and comma first, so a word with one stuck to it still matches.
+        let text = text.replacingOccurrences(of: "۔", with: ".").replacingOccurrences(of: "،", with: ",")
+        var result = text
+        for match in words.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: result) else { continue }
+            let word = String(result[range])
+            let replacement: String
+            if let known = urduWords[word] {
+                replacement = devanagari ? known.devanagari : known.roman
+            } else if devanagari {
+                continue   // no reliable way to spell an unknown one in Devanagari; leave it
+            } else {
+                var latin = word.applyingTransform(.toLatin, reverse: false) ?? word
+                latin = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+                // Phonetic marks the transform leaves behind: ʱ is a breathy "h", the rest go.
+                replacement = latin.replacingOccurrences(of: "ʱ", with: "h")
+                    .replacingOccurrences(of: "[ʼʻʾʿ]", with: "", options: .regularExpression)
+            }
+            result.replaceSubrange(range, with: replacement)
+        }
+        return result
+    }
+
+    /// For the Devanagari and as-spoken styles: Urdu-letter words back into Hindi letters.
+    static func fixUrdu(_ text: String) -> String {
+        replaceUrdu(text, devanagari: true)
+    }
+
     /// Step one. English words are left exactly as they are.
     static func romanize(_ text: String) -> String {
         guard let words = try? NSRegularExpression(pattern: "[\\u0900-\\u0963\\u0966-\\u097F]+") else { return text }
+        let text = replaceUrdu(text, devanagari: false)
         var result = text
         // Back to front, so earlier ranges stay valid as words change length.
         for match in words.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
@@ -58,10 +110,11 @@ enum HinglishText {
         }
     }
 
-    /// Not empty, no Devanagari left, and about the same length.
+    /// Not empty, no Devanagari or Urdu letters left, and about the same length.
     static func looksLikeRespelling(_ reply: String, of original: String) -> Bool {
         !reply.isEmpty
             && reply.range(of: "[\\u0900-\\u097F]", options: .regularExpression) == nil
+            && reply.range(of: urduPattern, options: .regularExpression) == nil
             && reply.count <= original.count * 2 + 40
     }
 }

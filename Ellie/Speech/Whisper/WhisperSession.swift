@@ -55,7 +55,7 @@ final class WhisperSession: SpeechSession {
         let heard = try await WhisperCLI.transcribe(samples: samples)
         // Step one of WhatsApp Roman happens here, on this Mac, so even the
         // history and anything copied after Esc are in English letters.
-        return outputStyle == .whatsAppRoman ? HinglishText.romanize(heard) : heard
+        return outputStyle == .whatsAppRoman ? HinglishText.romanize(heard) : HinglishText.fixUrdu(heard)
     }
 
     /// Stops the mic and throws the audio away.
