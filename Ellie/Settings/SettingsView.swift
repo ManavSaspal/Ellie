@@ -116,6 +116,7 @@ struct SettingsView: View {
                 }
 
                 SettingsSection("General") {
+                    AppearanceRow()
                     SettingsRow("Open at login", detail: "Start Ellie when you log in, so the dictation key always works.") {
                         Toggle("", isOn: $launchAtLogin).labelsHidden()
                     }

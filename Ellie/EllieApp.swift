@@ -16,6 +16,7 @@ struct EllieApp: App {
         // Developer tool: render screens to images and quit (see Snapshots.swift).
         if Snapshots.runIfRequested() { exit(0) }
         #endif
+        AppAppearance.saved.apply()   // light, dark or follow macOS, before any window opens
         let meetings = MeetingStore()
         let calls = CallWatcher(meetings: meetings)
         calls.start()
