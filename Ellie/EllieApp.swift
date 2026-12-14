@@ -21,6 +21,8 @@ struct EllieApp: App {
         let calls = CallWatcher(meetings: meetings)
         calls.start()
         WhisperServer.appDidLaunch()
+        Updater.shared.reasonToWait = { meetings.activeID != nil ? "Finish the meeting first, then update." : nil }
+        Updater.shared.startDailyChecks()
         _appState = State(initialValue: AppState())
         _meetings = State(initialValue: meetings)
         _calls = State(initialValue: calls)
@@ -166,6 +168,7 @@ private struct MenuContent: View {
 
         Divider()
 
+        UpdateMenuItems()
         Button("Quit Ellie") {
             NSApplication.shared.terminate(nil)
         }

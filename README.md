@@ -17,7 +17,7 @@ Paste this into Terminal:
 curl -fsSL https://raw.githubusercontent.com/SaathvikaJali/Ellie/main/scripts/get-ellie.sh | bash
 ```
 
-That's it. Ellie opens and a short setup walks you through permissions. Run the same line again any time to update.
+That's it. Ellie opens and a short setup walks you through permissions. To update, choose Check for Updates… in Ellie's menu (or run the same line again).
 
 Or ask Claude Code: **"Install Ellie from github.com/SaathvikaJali/Ellie"**. The section below tells it exactly what to do.
 
@@ -42,7 +42,7 @@ If a user asks you to install Ellie, follow these steps in order. You don't need
    - Grant **Microphone**, **Accessibility** (so Ellie can type into other apps) and **System Audio Recording** (for the other side of calls). Each button in setup opens the right page in System Settings.
    - Then try it: hold the right Option key, say something, let go.
 
-To update later, run step 2 again. Permissions and notes are kept.
+To update later, choose Check for Updates… in Ellie's menu, or run step 2 again. Permissions and notes are kept.
 
 To uninstall: `pkill -x Ellie; rm -rf /Applications/Ellie.app`. Notes stay in `~/Documents/Ellie Meetings` until the user deletes that folder.
 

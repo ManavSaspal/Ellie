@@ -59,8 +59,9 @@ If you skip something, you can run the setup again from Settings, then Run setup
 Updating
 --------
 
-When you get a new version: quit Ellie from its menu bar icon, then drag the new
-Ellie.app into Applications and choose Replace. Your permissions and notes stay.
+Click Ellie's menu bar icon and choose Check for Updates…. If there's a new
+version, Update Now downloads it, quits Ellie and opens the new one. It's also in
+Settings, under General. Your permissions and notes stay.
 
 
 Where your stuff lives

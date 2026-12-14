@@ -130,6 +130,8 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.ellieSecondary)
                     }
+                    SettingsDivider()
+                    UpdatesRow()
                 }
 
                 if let problem {

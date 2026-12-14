@@ -18,8 +18,12 @@ fi
 zip=$(ls -t build/share/Ellie-*.zip | head -1)
 cp "$zip" build/share/Ellie.zip
 
-version=$(defaults read "$PWD/build/Build/Products/Release/Ellie.app/Contents/Info.plist" CFBundleShortVersionString)
-tag="v$version-$(date +%Y%m%d-%H%M)"
+plist="$PWD/build/Build/Products/Release/Ellie.app/Contents/Info.plist"
+version=$(defaults read "$plist" CFBundleShortVersionString)
+build_number=$(defaults read "$plist" CFBundleVersion)
+# Same time as the build number (20261214.2229 → v0.1-20261214-2229), so the
+# app's "Check for updates" can tell which release it is.
+tag="v$version-${build_number/./-}"
 
 git push origin main
 "$GH" release create "$tag" build/share/Ellie.zip \
