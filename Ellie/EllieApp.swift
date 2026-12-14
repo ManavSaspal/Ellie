@@ -101,7 +101,10 @@ private struct MenuContent: View {
             switch appState.dictation {
             case .preparing: Text("Getting the speech model ready")
             case .idle: Text("Hold \(DictationKeyMonitor.shared.key.shortName) to dictate")
-            case .listening: Text("Listening")
+            case .listening:
+                Text(DictationKeyMonitor.shared.isLocked
+                     ? "Listening. Tap \(DictationKeyMonitor.shared.key.shortName) to stop"
+                     : "Listening")
             case .transcribing: Text("Transcribing")
             case .problem(let message): Text(message)
             }
