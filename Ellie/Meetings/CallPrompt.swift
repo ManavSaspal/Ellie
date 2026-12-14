@@ -172,10 +172,15 @@ final class CallPromptCard {
         panel.hasShadow = false
         panel.contentView = hosting
         if let screen = NSScreen.main?.visibleFrame {
-            // The view has 20pt of shadow room at the sides and 12pt on top, so
-            // this leaves the card itself 12pt from the right edge and 16pt
-            // below the menu bar.
-            panel.setFrameOrigin(CGPoint(x: screen.maxX - size.width + 8, y: screen.maxY - size.height + 4))
+            // At your Ellie spot, with the pill and the meeting widget. The view
+            // has 20pt of shadow room at the sides, so tuck that past the edge.
+            var origin = FloatingSpot.saved.origin(for: size, on: screen)
+            switch FloatingSpot.saved {
+            case .left: origin.x -= 14
+            case .right: origin.x += 14
+            case .bottom: break
+            }
+            panel.setFrameOrigin(origin)
         }
         panel.alphaValue = 0
         panel.orderFrontRegardless()

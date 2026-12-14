@@ -1,21 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// The small floating capsule near the bottom of the screen that shows when
-/// Ellie is listening or thinking. It fades in and out.
+/// The small floating capsule that shows when Ellie is listening or
+/// thinking. It fades in and out. It sits at your Ellie spot (bottom middle,
+/// or the middle of the left or right edge); drag it to move it there.
 ///
-/// It's a "panel", a special kind of window that floats above other apps,
-/// never takes focus (so your cursor stays in the app you're typing into),
-/// and lets clicks pass straight through it.
+/// It's a "panel", a special kind of window that floats above other apps and
+/// never takes focus, so your cursor stays in the app you're typing into.
 final class PillController {
     private let panel: NSPanel
-    private let pillView = NSHostingView(rootView: PillView(state: .listening))
+    private let pillView = DragHostingView(rootView: PillView(state: .listening))
+    private let targets = FloatingSpotTargets()
+    /// What the pill last showed, to redraw it after a move.
+    private var state: AppState.Dictation = .idle
+    /// Where the mouse grabbed the pill, relative to its corner.
+    private var grabOffset: CGSize = .zero
     private let noticeView = FirstClickHostingView(rootView: PillNoticeView(text: ""))
     private var noticeTimer: Task<Void, Never>?
-    /// Bigger than the capsule itself, so its shadow has room.
-    private let size = CGSize(width: 160, height: 64)
-    /// Distance from the bottom of the screen (above the Dock).
-    private let bottomMargin: CGFloat = 64
+    /// Bigger than the capsule itself, so its shadow has room. Upright on the side edges.
+    private var size: CGSize {
+        FloatingSpot.saved.isSide ? CGSize(width: 64, height: 160) : CGSize(width: 160, height: 64)
+    }
     /// True while the pill is on screen or fading in.
     private var isShowing = false
 
@@ -36,19 +41,24 @@ final class PillController {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.contentView = pillView
+
+        pillView.onDragStart = { [weak self] mouse in self?.dragStarted(at: mouse) }
+        pillView.onDragMove = { [weak self] mouse in self?.dragMoved(to: mouse) }
+        pillView.onDragEnd = { [weak self] mouse in self?.dragEnded(at: mouse) }
     }
 
     func update(for state: AppState.Dictation) {
         switch state {
         case .listening, .transcribing:
+            self.state = state
             noticeTimer?.cancel()
-            panel.ignoresMouseEvents = true
-            pillView.rootView = PillView(state: state)
+            panel.ignoresMouseEvents = false   // so you can drag it
+            pillView.rootView = PillView(state: state, vertical: FloatingSpot.saved.isSide)
             if panel.contentView !== pillView {
                 isShowing = false
                 panel.contentView = pillView
             }
-            show(width: size.width)
+            show(size: size)
         default:
             hide()
         }
@@ -75,10 +85,11 @@ final class PillController {
             seconds: seconds
         )
         panel.ignoresMouseEvents = action == nil
-        let width = max(size.width, noticeView.fittingSize.width + 24)
+        // Messages stay level, even on the side edges, so they're easy to read.
+        let width = max(160, noticeView.fittingSize.width + 24)
         panel.contentView = noticeView
         isShowing = false
-        show(width: width)
+        show(size: CGSize(width: width, height: 64))
         noticeTimer = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard let self, !Task.isCancelled else { return }
@@ -86,18 +97,61 @@ final class PillController {
         }
     }
 
-    private func show(width: CGFloat) {
+    private func show(size: CGSize) {
         guard !isShowing else { return }
         isShowing = true
-        // Use the screen your mouse is on, so it appears where you're working.
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
-        let origin = CGPoint(x: visible.midX - width / 2, y: visible.minY + bottomMargin)
-        panel.setFrame(CGRect(origin: origin, size: CGSize(width: width, height: size.height)), display: true)
+        guard let visible = currentScreen()?.visibleFrame else { return }
+        panel.setFrame(CGRect(origin: origin(for: size, on: visible), size: size), display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         fade(to: 1, duration: 0.12)
+    }
+
+    /// The screen your mouse is on, so it appears where you're working.
+    private func currentScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+    }
+
+    /// At the spot, moved along the edge if the meeting widget is already there.
+    private func origin(for size: CGSize, on visible: NSRect) -> CGPoint {
+        let spot = FloatingSpot.saved
+        var stacked: CGFloat = 0
+        if MeetingWidget.isOnScreen {
+            let widget = MeetingWidget.size(at: spot)
+            stacked = spot.isSide ? widget.height / 2 + size.height / 2 : widget.height - 8
+        }
+        return spot.origin(for: size, on: visible, stacked: stacked)
+    }
+
+    // MARK: Dragging to another spot
+
+    private func dragStarted(at mouse: CGPoint) {
+        grabOffset = CGSize(width: mouse.x - panel.frame.minX, height: mouse.y - panel.frame.minY)
+        guard let screen = currentScreen() else { return }
+        targets.show(on: screen)
+        targets.highlight(FloatingSpot.nearest(to: mouse, on: screen.visibleFrame))
+    }
+
+    private func dragMoved(to mouse: CGPoint) {
+        panel.setFrameOrigin(CGPoint(x: mouse.x - grabOffset.width, y: mouse.y - grabOffset.height))
+        if let screen = currentScreen() {
+            targets.highlight(FloatingSpot.nearest(to: mouse, on: screen.visibleFrame))
+        }
+    }
+
+    /// Snaps to the nearest spot, and remembers it.
+    private func dragEnded(at mouse: CGPoint) {
+        targets.hide()
+        guard let visible = currentScreen()?.visibleFrame else { return }
+        FloatingSpot.saved = FloatingSpot.nearest(to: mouse, on: visible)
+        let newSize = size
+        pillView.rootView = PillView(state: state, vertical: FloatingSpot.saved.isSide)
+        let frame = CGRect(origin: origin(for: newSize, on: visible), size: newSize)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            panel.animator().setFrame(frame, display: true)
+        }
     }
 
     private func hide() {
