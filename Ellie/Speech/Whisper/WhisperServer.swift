@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 /// Keeps Whisper's model loaded between Hinglish dictations, so each one only
-/// waits for the transcription, not for 1 GB of model to load first.
+/// waits for the transcription, not for the model to load first.
 ///
 /// It's whisper.cpp's own `whisper-server`, run as a helper process like
 /// whisper-cli. It listens on 127.0.0.1 only (this Mac, never the network), on
@@ -12,13 +12,15 @@ import Foundation
 ///
 /// It starts when Hinglish is ready (at launch, or when the model finishes
 /// downloading) and stops when Hinglish is turned off, when Ellie quits, or
-/// after 10 minutes without a dictation, to give the memory back. The next
+/// after a minute without a dictation, to give the memory back. The next
 /// Hinglish dictation starts it again. If it isn't there when needed,
 /// `WhisperCLI` runs whisper-cli once instead, so no dictation is lost.
 final class WhisperServer {
     static let shared = WhisperServer()
 
-    let model: URL
+    /// The model file: the one given, else Hinglish's current model.
+    var model: URL { fixedModel ?? WhisperModel.file }
+    private let fixedModel: URL?
     let executable: URL?
     let idleTimeout: Duration
 
@@ -29,9 +31,9 @@ final class WhisperServer {
     private var unloadTimer: Task<Void, Never>?
     private var inFlight = 0
 
-    init(model: URL = WhisperModel.file, executable: URL? = WhisperServer.findExecutable(),
-         idleTimeout: Duration = .seconds(600)) {
-        self.model = model
+    init(model: URL? = nil, executable: URL? = WhisperServer.findExecutable(),
+         idleTimeout: Duration = .seconds(60)) {
+        self.fixedModel = model
         self.executable = executable
         self.idleTimeout = idleTimeout
     }

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// English (the default) uses Apple's speech engine. Turning on Hinglish in
 /// Languages switches dictation to Whisper (whisper.cpp with OpenAI's
-/// large-v3 model), which runs on this Mac like Apple's does. Meetings stay
+/// Whisper models), which runs on this Mac like Apple's does. Meetings stay
 /// on Apple's engine.
 enum Hinglish {
     /// Whether you chose Hinglish in Languages. It only takes effect once the
