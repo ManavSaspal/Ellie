@@ -13,6 +13,8 @@ struct ClaudeCodeProvider: AIProvider {
     var model = "haiku"
 
     func complete(instructions: String, text: String, timeout: Duration) async throws -> String {
+        // With no connection Claude Code retries for a long time. Don't wait for it.
+        guard Connectivity.isOnline else { throw AIProviderError.offline }
         guard let claude = Self.findExecutable() else { throw AIProviderError.notInstalled(name) }
 
         let arguments = [
