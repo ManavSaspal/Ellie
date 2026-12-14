@@ -90,7 +90,8 @@ enum HinglishText {
         - This is spelling only. Keep every word and its meaning: never add, drop, swap or translate words, and never change a word's form (aise stays aise, karna stays karna).
         - Hindi words are in English letters but spelled stiffly. Respell them the way people type on WhatsApp, e.g. isako->isko, ham->hum, pahale->pehle, jan->jaan, bat->baat, karate->karte, karake->karke, karana->karna, karani->karni, hun->hoon.
         - English words that came out in Hindi spelling go back to English: mande->Monday, prezentesan->presentation, mitin->meeting.
-        - Keep English words as they are. Capitalise names and the start of sentences.
+        - Keep English words and whole English sentences exactly as they are, wherever they appear (start, middle or end). Never remove them.
+        - Capitalise names and the start of sentences.
         """
 
     /// Step two. Never fails: if Claude is offline, fails, or its reply
@@ -116,5 +117,17 @@ enum HinglishText {
             && reply.range(of: "[\\u0900-\\u097F]", options: .regularExpression) == nil
             && reply.range(of: urduPattern, options: .regularExpression) == nil
             && reply.count <= original.count * 2 + 40
+            && keepsEveryWord(reply, of: original)
+    }
+
+    /// Respelling changes spellings, not how many words there are. If the reply
+    /// has clearly fewer words, something was dropped (often an English
+    /// sentence), so the local spelling is used instead.
+    static func keepsEveryWord(_ reply: String, of original: String) -> Bool {
+        func wordCount(_ text: String) -> Int {
+            text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).count
+        }
+        let before = wordCount(original)
+        return before < 4 || Double(wordCount(reply)) >= Double(before) * 0.85
     }
 }
