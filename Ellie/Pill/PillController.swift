@@ -66,9 +66,11 @@ final class PillController {
             text: text,
             actionTitle: action?.title,
             action: action.map { action in { [weak self] in
-                action.run()
+                // Close the message first: the action may show the pill again
+                // (Undo resumes listening), and that must stay on screen.
                 self?.noticeTimer?.cancel()
                 self?.hide()
+                action.run()
             } },
             seconds: seconds
         )

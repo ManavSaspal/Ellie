@@ -140,10 +140,16 @@ enum TextInserter {
         // (and paste as usual) instead of waiting the default 6 seconds per question.
         AXUIElementSetMessagingTimeout(system, 0.25)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let result = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+        guard result == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            dictationLog.info("text box check: no focused element (AX error \(result.rawValue)), pasting as usual")
+            return nil
+        }
         let element = value as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.25)
+        let role = attribute(kAXRoleAttribute, of: element) as? String ?? "?"
+        let subrole = attribute(kAXSubroleAttribute, of: element) as? String ?? "-"
+        dictationLog.info("text box check: focused \(role, privacy: .public) / \(subrole, privacy: .public)")
 
         if let role = attribute(kAXRoleAttribute, of: element) as? String, textRoles.contains(role) { return true }
         // Text boxes on web pages and in Electron apps say they're editable instead.
