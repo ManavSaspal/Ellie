@@ -10,6 +10,8 @@ import SwiftUI
 final class PillController {
     private let panel: NSPanel
     private let pillView = NSHostingView(rootView: PillView(state: .listening))
+    private let noticeView = NSHostingView(rootView: PillNoticeView(text: ""))
+    private var noticeTimer: Task<Void, Never>?
     /// Bigger than the capsule itself, so its shadow has room.
     private let size = CGSize(width: 160, height: 64)
     /// Distance from the bottom of the screen (above the Dock).
@@ -39,22 +41,42 @@ final class PillController {
     func update(for state: AppState.Dictation) {
         switch state {
         case .listening, .transcribing:
+            noticeTimer?.cancel()
             pillView.rootView = PillView(state: state)
-            show()
+            if panel.contentView !== pillView {
+                isShowing = false
+                panel.contentView = pillView
+            }
+            show(width: size.width)
         default:
             hide()
         }
     }
 
-    private func show() {
+    /// Shows a short message for a few seconds, then fades away.
+    func showNotice(_ text: String, for duration: Duration = .seconds(3)) {
+        noticeTimer?.cancel()
+        noticeView.rootView = PillNoticeView(text: text)
+        let width = max(size.width, noticeView.fittingSize.width + 24)
+        panel.contentView = noticeView
+        isShowing = false
+        show(width: width)
+        noticeTimer = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard let self, !Task.isCancelled else { return }
+            self.hide()
+        }
+    }
+
+    private func show(width: CGFloat) {
         guard !isShowing else { return }
         isShowing = true
         // Use the screen your mouse is on, so it appears where you're working.
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let origin = CGPoint(x: visible.midX - size.width / 2, y: visible.minY + bottomMargin)
-        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        let origin = CGPoint(x: visible.midX - width / 2, y: visible.minY + bottomMargin)
+        panel.setFrame(CGRect(origin: origin, size: CGSize(width: width, height: size.height)), display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         fade(to: 1, duration: 0.12)

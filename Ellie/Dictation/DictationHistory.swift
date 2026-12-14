@@ -50,10 +50,21 @@ final class DictationHistory {
         }
     }
 
-    func add(original: String, final: String, app: String?) {
-        guard Self.isEnabled, !final.isEmpty || !original.isEmpty else { return }
-        entries.insert(Entry(date: .now, app: app, original: original, final: final), at: 0)
+    /// Adds a dictation. Returns its id, so the final text can be filled in later.
+    @discardableResult
+    func add(original: String, final: String, app: String?) -> Entry.ID? {
+        guard Self.isEnabled, !final.isEmpty || !original.isEmpty else { return nil }
+        let entry = Entry(date: .now, app: app, original: original, final: final)
+        entries.insert(entry, at: 0)
         if entries.count > limit { entries.removeLast(entries.count - limit) }
+        save()
+        return entry.id
+    }
+
+    /// Fills in what Ellie typed, once cleanup has finished.
+    func update(_ id: Entry.ID?, final: String) {
+        guard let id, let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].final = final
         save()
     }
 

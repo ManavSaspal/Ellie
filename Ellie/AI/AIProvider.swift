@@ -17,12 +17,14 @@ enum AIProviderError: LocalizedError {
     case notInstalled(String)
     case failed(String)
     case timedOut
+    case offline
 
     var errorDescription: String? {
         switch self {
         case .notInstalled(let name): "\(name) isn't installed."
         case .failed(let detail): "The AI step failed: \(detail)"
         case .timedOut: "The AI took too long to answer."
+        case .offline: "You're offline, so the AI step was skipped."
         }
     }
 }
