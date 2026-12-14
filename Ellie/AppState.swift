@@ -15,7 +15,10 @@ final class AppState {
     }
 
     var dictation: Dictation = .preparing {
-        didSet { pill?.update(for: dictation) }
+        didSet {
+            pill?.update(for: dictation)
+            DictationKeyMonitor.escapeCancels = dictation == .listening || dictation == .transcribing
+        }
     }
     /// True once the dictation key monitor is running.
     var hotkeyReady = false
@@ -42,6 +45,8 @@ final class AppState {
     private var session: DictationSession?
     private var sessionStart: Task<Void, Error>?
     private var hotkeyRetry: Task<Void, Never>?
+    /// Set when you press Esc: this dictation is copied, not typed.
+    private var discarding = false
     @ObservationIgnored private var pill: PillController?
 
     init() {
@@ -50,6 +55,7 @@ final class AppState {
         let keys = DictationKeyMonitor.shared
         keys.onHoldStart = { [weak self] in self?.startListening() }
         keys.onHoldEnd = { [weak self] in self?.stopListening() }
+        keys.onCancel = { [weak self] in self?.cancelDictation() }
         startHotkey()
         Task { await prepare() }
         // Anything left waiting for the internet last time. A short pause
@@ -112,15 +118,26 @@ final class AppState {
         }
         let session = DictationSession()
         self.session = session
+        discarding = false
         dictation = .listening
         DictationSounds.play(.start)
         sessionStart = Task { try await session.start(locale: speechLocale) }
     }
 
-    private func stopListening() {
+    /// Esc while dictating. Your words are still transcribed, but copied to
+    /// the clipboard and kept in history instead of typed, so an accidental
+    /// Esc loses nothing: ⌘V brings them back.
+    private func cancelDictation() {
+        guard session != nil, !discarding else { return }
+        discarding = true
+        DictationSounds.play(.error)
+        if dictation == .listening { stopListening(playSound: false) }
+    }
+
+    private func stopListening(playSound: Bool = true) {
         guard let session, let sessionStart else { return }
         dictation = .transcribing
-        DictationSounds.play(.stop)
+        if playSound { DictationSounds.play(.stop) }
         Task {
             do {
                 // If you let go very quickly, the mic may still be starting.
@@ -129,24 +146,36 @@ final class AppState {
                 let chat = MessageChunking.isEnabled ? MessageChunking.frontmostChatApp() : nil
                 let kind = AppKind.frontmost()
                 let appName = NSWorkspace.shared.frontmostApplication?.localizedName
+                let target = NSWorkspace.shared.frontmostApplication?.processIdentifier
                 let raw = try await session.finish()
                 // Saved straight away, before the AI step, so it's never lost.
                 let saved = raw.isEmpty ? nil : DictationHistory.shared.add(original: raw, final: raw, app: chat?.name ?? appName)
                 do {
-                    if let chat, !raw.isEmpty {
+                    if raw.isEmpty {
+                        dictation = .idle
+                    } else if discarding {
+                        // Esc while you were talking: skip the AI step, keep exactly what you said.
+                        keepForLater(raw, because: .discarded)
+                    } else if let chat {
                         try await deliverAsMessages(raw, to: chat, kind: kind, historyEntry: saved)
                     } else {
-                        let text = raw.isEmpty ? "" : finishing(try await cleanUp(raw), for: kind)
-                        dictation = .idle
-                        if !text.isEmpty {
-                            lastTranscript = text
-                            DictationHistory.shared.update(saved, final: text)
+                        let text = finishing(try await cleanUp(raw), for: kind)
+                        lastTranscript = text
+                        DictationHistory.shared.update(saved, final: text)
+                        if let reason = reasonNotToType(into: target) {
+                            keepForLater(text, because: reason)
+                        } else {
+                            dictation = .idle
                             await TextInserter.insert(text)
                         }
                     }
                 } catch AIProviderError.offline {
-                    // Offline: keep what you said and clean it up the usual way once the internet is back.
-                    waitForInternet(raw, app: chat?.name ?? appName, kind: kind, asMessages: chat != nil, historyEntry: saved)
+                    if discarding {
+                        keepForLater(raw, because: .discarded)
+                    } else {
+                        // Offline: keep what you said and clean it up the usual way once the internet is back.
+                        waitForInternet(raw, app: chat?.name ?? appName, kind: kind, asMessages: chat != nil, historyEntry: saved)
+                    }
                 }
             } catch {
                 await session.cancel()
@@ -158,16 +187,58 @@ final class AppState {
         }
     }
 
+    // MARK: When Ellie can't type it
+
+    enum KeptReason {
+        case discarded, noTextBox, switchedApps
+
+        var message: String {
+            switch self {
+            case .discarded: "Discarded. Copied, ⌘V to paste"
+            case .noTextBox: "No text box. Copied, ⌘V to paste"
+            case .switchedApps: "You switched apps. Copied, ⌘V to paste"
+            }
+        }
+    }
+
+    /// Why the text shouldn't be typed right now, if there's a reason.
+    private func reasonNotToType(into target: pid_t?) -> KeptReason? {
+        if discarding { return .discarded }
+        // The AI step can take a few seconds. If you've moved to another app
+        // meanwhile, don't type into whatever you're doing there now.
+        if let target, NSWorkspace.shared.frontmostApplication?.processIdentifier != target { return .switchedApps }
+        if TextInserter.focusAcceptsText() == false { return .noTextBox }
+        return nil
+    }
+
+    /// Puts the text on the clipboard instead of typing it, and says so in the
+    /// pill. It's in your dictation history too.
+    private func keepForLater(_ text: String, because reason: KeptReason) {
+        dictation = .idle
+        lastTranscript = text
+        TextInserter.copy(text)
+        if reason != .discarded { DictationSounds.play(.error) }   // Esc already played it
+        pill?.showNotice(reason.message)
+    }
+
     // MARK: Split into messages
 
     /// In a chat app with "Split into messages" on: one dictation becomes
     /// several messages, shown in the preview card (or sent straight away).
     private func deliverAsMessages(_ raw: String, to chat: (app: NSRunningApplication, name: String), kind: AppKind, historyEntry: DictationHistory.Entry.ID?) async throws {
         let messages = try await splitIntoMessages(raw).map { finishing($0, for: kind) }.filter { !$0.isEmpty }
-        dictation = .idle
-        guard !messages.isEmpty else { return }
+        guard !messages.isEmpty else {
+            dictation = .idle
+            return
+        }
         lastTranscript = messages.joined(separator: " ")
         DictationHistory.shared.update(historyEntry, final: messages.joined(separator: "\n"))
+        if !(messages.count > 1 && MessageChunking.previewFirst),
+           let reason = reasonNotToType(into: chat.app.processIdentifier) {
+            keepForLater(messages.joined(separator: "\n"), because: reason)
+            return
+        }
+        dictation = .idle
         if messages.count == 1 {
             // One message: paste it like normal dictation and let you press Return.
             await TextInserter.insert(messages[0])

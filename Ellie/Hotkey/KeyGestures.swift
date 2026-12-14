@@ -86,6 +86,15 @@ nonisolated struct KeyGestures: Sendable {
         return nil
     }
 
+    /// Dictation was cancelled (Esc). Forget any hold or lock; if the key is
+    /// still held, its release does nothing.
+    mutating func cancel() {
+        isLocked = false
+        isHolding = false
+        lastTapReleased = nil
+        if isDown { ignoreNextRelease = true }
+    }
+
     /// Another key was pressed while the dictation key was down. Returns true
     /// if that means the key is a normal modifier here (Option+E, Cmd+C), so
     /// the hold timer should be cancelled.
