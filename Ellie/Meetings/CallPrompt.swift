@@ -174,8 +174,11 @@ final class CallPromptCard {
         if let screen = NSScreen.main?.visibleFrame {
             // At your Ellie spot, with the pill and the meeting widget. The view
             // has 20pt of shadow room at the sides, so tuck that past the edge.
-            var origin = FloatingSpot.saved.origin(for: size, on: screen)
-            switch FloatingSpot.saved {
+            // Above (or, on the side edges, beside) where the dictation pill shows, so the two never overlap.
+            let spot = FloatingSpot.saved
+            let pillRoom: CGFloat = spot.isSide ? 80 + size.height / 2 : 44
+            var origin = spot.origin(for: size, on: screen, stacked: pillRoom)
+            switch spot {
             case .left: origin.x -= 14
             case .right: origin.x += 14
             case .bottom: break
