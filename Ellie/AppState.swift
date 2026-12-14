@@ -1,6 +1,11 @@
 import AppKit
 import AVFoundation
 import Observation
+import os
+
+/// What happens to each dictation, for Console.app (filter by "Ellie").
+/// Only steps and lengths, never your words.
+let dictationLog = Logger(subsystem: "com.saathvika.Ellie", category: "dictation")
 
 /// The app's shared state. SwiftUI views read from it and redraw
 /// automatically when it changes (that's what `@Observable` does).
@@ -45,8 +50,29 @@ final class AppState {
     private var session: DictationSession?
     private var sessionStart: Task<Void, Error>?
     private var hotkeyRetry: Task<Void, Never>?
-    /// Set when you press Esc: this dictation is copied, not typed.
-    private var discarding = false
+    /// Each dictation gets a number, so a slow one you've moved on from
+    /// can't get in the way of the next one.
+    private var generation = 0
+    /// Dictations you cancelled with Esc: copied, not typed, when they finish.
+    private var discarded: Set<Int> = []
+    /// Dictations Ellie stopped waiting for (Esc, or they took too long).
+    /// They keep going in the background and are copied when they finish.
+    private var letGo: Set<Int> = []
+    /// Stops waiting on a dictation that's taking far too long.
+    private var watchdog: Task<Void, Never>?
+    /// Longer than the slowest normal case (Claude cleanup's 15 second limit).
+    private let longestWait: Duration = .seconds(25)
+    /// Results of dictations that finished while you were busy with a newer
+    /// one. They're copied, with a nudge, once you're done.
+    @ObservationIgnored private var lateResults: [String] = []
+
+    /// How many dictations are finishing in the background (after Esc, or
+    /// because a newer one started).
+    var finishingInBackground: Int { letGo.count }
+    /// How many dictations are waiting for the internet.
+    var waitingForInternet = PendingDictations.shared.items.count
+    /// Shown in the menu bar icon and the menu.
+    var isWorkingInBackground: Bool { finishingInBackground > 0 || waitingForInternet > 0 }
     @ObservationIgnored private var pill: PillController?
 
     init() {
@@ -110,15 +136,26 @@ final class AppState {
     // MARK: Dictation
 
     private func startListening() {
-        guard let speechLocale, session == nil else { return }
+        guard let speechLocale else {
+            DictationKeyMonitor.shared.dictationDidNotStart()
+            return
+        }
+        if session != nil {
+            // Still working on the last one. Let it finish in the background
+            // (it's copied with a nudge when done) and start this one now.
+            guard dictation == .transcribing else { return }
+            stopWaiting(for: generation, saying: nil)
+        }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            DictationKeyMonitor.shared.dictationDidNotStart()
             dictation = .problem("Ellie needs microphone access. Turn it on in System Settings > Privacy & Security > Microphone.")
             DictationSounds.play(.error)
             return
         }
         let session = DictationSession()
         self.session = session
-        discarding = false
+        generation += 1
+        dictationLog.info("dictation \(self.generation): listening")
         dictation = .listening
         DictationSounds.play(.start)
         sessionStart = Task { try await session.start(locale: speechLocale) }
@@ -128,16 +165,66 @@ final class AppState {
     /// the clipboard and kept in history instead of typed, so an accidental
     /// Esc loses nothing: ⌘V brings them back.
     private func cancelDictation() {
-        guard session != nil, !discarding else { return }
-        discarding = true
+        let number = generation
+        guard session != nil, !discarded.contains(number) else { return }
+        discarded.insert(number)
         DictationSounds.play(.error)
-        if dictation == .listening { stopListening(playSound: false) }
+        dictationLog.info("dictation \(number): cancelled with Esc while \(String(describing: self.dictation))")
+        switch dictation {
+        case .listening:
+            stopListening(playSound: false)
+        case .transcribing:
+            // Don't keep you waiting on it. If your words come through, they're copied.
+            stopWaiting(for: number, saying: "Cancelled")
+        default:
+            break
+        }
+    }
+
+    /// Stops waiting on a dictation: the pill goes away and you can dictate
+    /// again right away. The dictation carries on in the background and is
+    /// copied, with a nudge, if it finishes.
+    private func stopWaiting(for number: Int, saying message: String?) {
+        guard number == generation, session != nil, !letGo.contains(number) else { return }
+        letGo.insert(number)
+        dictationLog.notice("dictation \(number): finishing in the background (\(message ?? "new dictation started", privacy: .public))")
+        watchdog?.cancel()
+        session = nil
+        sessionStart = nil
+        dictation = .idle
+        if let message { pill?.showNotice(message) }
+    }
+
+    private var isBusy: Bool { dictation == .listening || dictation == .transcribing }
+
+    /// Copies what finished while you were busy, now that you're not.
+    private func deliverLateResults() {
+        guard !isBusy, let latest = lateResults.last else { return }
+        let count = lateResults.count
+        lateResults.forEach { TextInserter.copy($0) }   // one at a time, so each lands in clipboard history
+        lateResults = []
+        lastTranscript = latest
+        pill?.showNotice(count == 1 ? "Your earlier dictation is ready. ⌘V to paste"
+                                    : "\(count) earlier dictations ready. ⌘V pastes the latest")
+    }
+
+    /// True while this dictation is still the one the pill is showing.
+    private func isCurrent(_ number: Int) -> Bool {
+        number == generation && !letGo.contains(number)
     }
 
     private func stopListening(playSound: Bool = true) {
         guard let session, let sessionStart else { return }
+        let number = generation
         dictation = .transcribing
+        dictationLog.info("dictation \(number): stopped listening, transcribing")
         if playSound { DictationSounds.play(.stop) }
+        watchdog?.cancel()
+        watchdog = Task { [weak self, longestWait] in
+            try? await Task.sleep(for: longestWait)
+            guard !Task.isCancelled else { return }
+            self?.stopWaiting(for: number, saying: "This is taking a while. It'll be copied when it's ready")
+        }
         Task {
             do {
                 // If you let go very quickly, the mic may still be starting.
@@ -148,62 +235,78 @@ final class AppState {
                 let appName = NSWorkspace.shared.frontmostApplication?.localizedName
                 let target = NSWorkspace.shared.frontmostApplication?.processIdentifier
                 let raw = try await session.finish()
+                dictationLog.info("dictation \(number): transcribed \(raw.count) characters")
                 // Saved straight away, before the AI step, so it's never lost.
                 let saved = raw.isEmpty ? nil : DictationHistory.shared.add(original: raw, final: raw, app: chat?.name ?? appName)
                 do {
                     if raw.isEmpty {
-                        dictation = .idle
-                    } else if discarding {
-                        // Esc while you were talking: skip the AI step, keep exactly what you said.
-                        keepForLater(raw, because: .discarded)
+                        if isCurrent(number) { dictation = .idle }
+                    } else if discarded.contains(number) {
+                        // Esc: skip the AI step, keep exactly what you said.
+                        keepForLater(raw, because: .discarded, number: number)
                     } else if let chat {
-                        try await deliverAsMessages(raw, to: chat, kind: kind, historyEntry: saved)
+                        try await deliverAsMessages(raw, to: chat, kind: kind, historyEntry: saved, number: number)
                     } else {
                         let text = finishing(try await cleanUp(raw), for: kind)
+                        dictationLog.info("dictation \(number): cleaned up")
                         lastTranscript = text
                         DictationHistory.shared.update(saved, final: text)
-                        if let reason = reasonNotToType(into: target) {
-                            keepForLater(text, because: reason)
+                        if let reason = reasonNotToType(into: target, number: number) {
+                            keepForLater(text, because: reason, number: number)
                         } else {
                             dictation = .idle
+                            dictationLog.info("dictation \(number): typing it")
                             await TextInserter.insert(text)
                         }
                     }
                 } catch AIProviderError.offline {
-                    if discarding {
-                        keepForLater(raw, because: .discarded)
+                    if discarded.contains(number) {
+                        keepForLater(raw, because: .discarded, number: number)
                     } else {
                         // Offline: keep what you said and clean it up the usual way once the internet is back.
                         waitForInternet(raw, app: chat?.name ?? appName, kind: kind, asMessages: chat != nil, historyEntry: saved)
                     }
                 }
             } catch {
+                dictationLog.error("dictation \(number): failed: \(error.localizedDescription, privacy: .public)")
                 await session.cancel()
-                dictation = .problem(error.localizedDescription)
-                DictationSounds.play(.error)
+                if isCurrent(number) {
+                    dictation = .problem(error.localizedDescription)
+                    DictationSounds.play(.error)
+                }
             }
-            self.session = nil
-            self.sessionStart = nil
+            if isCurrent(number) {
+                self.session = nil
+                self.sessionStart = nil
+                watchdog?.cancel()
+            }
+            discarded.remove(number)
+            letGo.remove(number)
+            dictationLog.info("dictation \(number): done")
+            deliverLateResults()
         }
     }
 
     // MARK: When Ellie can't type it
 
     enum KeptReason {
-        case discarded, noTextBox, switchedApps
+        case discarded, noTextBox, switchedApps, ready
 
         var message: String {
             switch self {
             case .discarded: "Discarded. Copied, ⌘V to paste"
             case .noTextBox: "No text box. Copied, ⌘V to paste"
             case .switchedApps: "You switched apps. Copied, ⌘V to paste"
+            case .ready: "Your dictation is ready. ⌘V to paste"
             }
         }
     }
 
     /// Why the text shouldn't be typed right now, if there's a reason.
-    private func reasonNotToType(into target: pid_t?) -> KeptReason? {
-        if discarding { return .discarded }
+    private func reasonNotToType(into target: pid_t?, number: Int) -> KeptReason? {
+        if discarded.contains(number) { return .discarded }
+        // Ellie stopped waiting for it and you've moved on: don't type it into whatever you're doing now.
+        if !isCurrent(number) { return .ready }
         // The AI step can take a few seconds. If you've moved to another app
         // meanwhile, don't type into whatever you're doing there now.
         if let target, NSWorkspace.shared.frontmostApplication?.processIdentifier != target { return .switchedApps }
@@ -213,11 +316,20 @@ final class AppState {
 
     /// Puts the text on the clipboard instead of typing it, and says so in the
     /// pill. It's in your dictation history too.
-    private func keepForLater(_ text: String, because reason: KeptReason) {
-        dictation = .idle
+    private func keepForLater(_ text: String, because reason: KeptReason, number: Int) {
+        dictationLog.info("dictation \(number): copied instead of typed (\(String(describing: reason), privacy: .public))")
+        if isCurrent(number) {
+            dictation = .idle
+        } else if isBusy {
+            // You're on the next dictation already. Don't touch the clipboard
+            // mid-dictation: copy it with a nudge once you're done.
+            lateResults.append(text)
+            return
+        }
         lastTranscript = text
         TextInserter.copy(text)
-        if reason != .discarded { DictationSounds.play(.error) }   // Esc already played it
+        // Esc already played the error sound. A late arrival is good news, not an error.
+        if reason != .discarded && reason != .ready { DictationSounds.play(.error) }
         pill?.showNotice(reason.message)
     }
 
@@ -225,17 +337,17 @@ final class AppState {
 
     /// In a chat app with "Split into messages" on: one dictation becomes
     /// several messages, shown in the preview card (or sent straight away).
-    private func deliverAsMessages(_ raw: String, to chat: (app: NSRunningApplication, name: String), kind: AppKind, historyEntry: DictationHistory.Entry.ID?) async throws {
+    private func deliverAsMessages(_ raw: String, to chat: (app: NSRunningApplication, name: String), kind: AppKind, historyEntry: DictationHistory.Entry.ID?, number: Int) async throws {
         let messages = try await splitIntoMessages(raw).map { finishing($0, for: kind) }.filter { !$0.isEmpty }
         guard !messages.isEmpty else {
-            dictation = .idle
+            if isCurrent(number) { dictation = .idle }
             return
         }
         lastTranscript = messages.joined(separator: " ")
         DictationHistory.shared.update(historyEntry, final: messages.joined(separator: "\n"))
         if !(messages.count > 1 && MessageChunking.previewFirst),
-           let reason = reasonNotToType(into: chat.app.processIdentifier) {
-            keepForLater(messages.joined(separator: "\n"), because: reason)
+           let reason = reasonNotToType(into: chat.app.processIdentifier, number: number) {
+            keepForLater(messages.joined(separator: "\n"), because: reason, number: number)
             return
         }
         dictation = .idle
@@ -279,6 +391,8 @@ final class AppState {
     private func waitForInternet(_ raw: String, app: String?, kind: AppKind, asMessages: Bool, historyEntry: DictationHistory.Entry.ID?) {
         PendingDictations.shared.add(.init(date: .now, raw: raw, app: app, kind: kind.rawValue,
                                            asMessages: asMessages, historyEntry: historyEntry))
+        dictationLog.info("offline: saved a dictation to finish later")
+        waitingForInternet = PendingDictations.shared.items.count
         dictation = .idle
         aiProblem = AIProviderError.offline.localizedDescription
         pill?.showNotice("You're offline. Saved, it'll finish when you're back online")
@@ -323,6 +437,7 @@ final class AppState {
             }
             DictationHistory.shared.update(item.historyEntry, final: text)
             PendingDictations.shared.remove(item.id)
+            waitingForInternet = PendingDictations.shared.items.count
             if !text.isEmpty {
                 TextInserter.copy(text)   // one at a time, so each also lands in clipboard history
                 done.append(text)

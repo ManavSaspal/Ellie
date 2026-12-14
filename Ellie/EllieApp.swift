@@ -61,7 +61,11 @@ struct EllieApp: App {
         switch appState.dictation {
         case .listening: MenuBarIcon.listening
         case .transcribing: MenuBarIcon.thinking
-        default: meetings.activeID != nil ? MenuBarIcon.recording : MenuBarIcon.idle
+        default:
+            if meetings.activeID != nil { MenuBarIcon.recording }
+            // Still finishing a dictation, or one is waiting for the internet.
+            else if appState.isWorkingInBackground { MenuBarIcon.thinking }
+            else { MenuBarIcon.idle }
         }
     }
 }
@@ -107,6 +111,16 @@ private struct MenuContent: View {
                      : "Listening")
             case .transcribing: Text("Transcribing")
             case .problem(let message): Text(message)
+            }
+            if appState.finishingInBackground > 0 {
+                Text(appState.finishingInBackground == 1
+                     ? "Finishing 1 dictation in the background"
+                     : "Finishing \(appState.finishingInBackground) dictations in the background")
+            }
+            if appState.waitingForInternet > 0 {
+                Text(appState.waitingForInternet == 1
+                     ? "1 dictation waiting for the internet"
+                     : "\(appState.waitingForInternet) dictations waiting for the internet")
             }
         }
 

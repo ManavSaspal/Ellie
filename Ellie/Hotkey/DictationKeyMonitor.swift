@@ -1,5 +1,9 @@
 import AppKit
 import CoreGraphics
+import os
+
+/// Key events Ellie acts on, for Console.app (filter by "Ellie"). Never which letters you type.
+nonisolated private let keyLog = Logger(subsystem: "com.saathvika.Ellie", category: "keys")
 
 /// The key you hold to dictate. Changeable in Settings.
 enum DictationKey: String, CaseIterable, Identifiable, Sendable {
@@ -182,6 +186,7 @@ final class DictationKeyMonitor {
         holdTimer?.cancel()
         let now = clock.now - started
         let event = down ? gestures.pressed(at: now) : gestures.released(at: now)
+        keyLog.info("dictation key \(down ? "down" : "up"): \(String(describing: event)), locked: \(self.gestures.isLocked)")
         handle(event)
     }
 
@@ -191,7 +196,16 @@ final class DictationKeyMonitor {
         if gestures.otherKeyPressed() { holdTimer?.cancel() }
     }
 
+    /// Dictation didn't start after all (no mic access, still getting ready).
+    /// Forget the hold or double-tap, so the next press starts fresh instead
+    /// of being taken as "stop".
+    func dictationDidNotStart() {
+        holdTimer?.cancel()
+        gestures.cancel()
+    }
+
     fileprivate func escapePressed() {
+        keyLog.info("Esc: cancelling dictation")
         holdTimer?.cancel()
         gestures.cancel()
         onCancel?()
@@ -227,6 +241,7 @@ nonisolated private func handleKeyEvent(
 
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        keyLog.error("event tap was switched off by macOS (\(type.rawValue)); turning it back on")
         // macOS can switch a tap off if it ever runs slowly. Turn it back on.
         if let port = DictationKeyMonitor.tapPort {
             CGEvent.tapEnable(tap: port, enable: true)
@@ -242,6 +257,9 @@ nonisolated private func handleKeyEvent(
         }
 
     case .keyDown:
+        if event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+            keyLog.info("Esc pressed, dictating: \(DictationKeyMonitor.escapeCancels)")
+        }
         if DictationKeyMonitor.escapeCancels, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { DictationKeyMonitor.shared.escapePressed() }

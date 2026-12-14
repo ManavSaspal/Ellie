@@ -136,10 +136,14 @@ enum TextInserter {
     /// as usual, so apps with patchy accessibility keep working.
     static func focusAcceptsText() -> Bool? {
         let system = AXUIElementCreateSystemWide()
+        // Each question goes to the app you're in. If it's busy, give up quickly
+        // (and paste as usual) instead of waiting the default 6 seconds per question.
+        AXUIElementSetMessagingTimeout(system, 0.25)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         let element = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.25)
 
         if let role = attribute(kAXRoleAttribute, of: element) as? String, textRoles.contains(role) { return true }
         // Text boxes on web pages and in Electron apps say they're editable instead.
