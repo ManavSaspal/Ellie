@@ -72,11 +72,21 @@ def save(name, samples, peak=0.55):
         w.writeframes(data)
 
 
-# Start: a click with a low body and a quick higher note, like a mic switch.
-save("dictation-start", mix(noise_tick(), tone(330, 0.07, 60, attack=0.001), offset(tone(660, 0.06, 70, attack=0.001), 0.02)))
+# Warm, rounded tones: a soft click, low notes, and a gentle second harmonic.
+WARM = ((1, 1.0), (2.0, 0.22), (3.0, 0.05))
 
-# Stop: a click and a step down between two mid notes. Reads as "done", not "error".
-save("dictation-stop", mix(noise_tick(), blip(660), blip(440, at=0.03, dur=0.09, decay=45)))
+def soft_tick():
+    return noise_tick(dur=0.010, smooth=0.88, gain=0.45)
 
-# Error or discarded: two knocks on the same note, like "nuh-uh".
-save("dictation-error", mix(noise_tick(), blip(392, dur=0.06, decay=60), offset(noise_tick(gain=0.8), 0.1), blip(392, at=0.1, dur=0.08, decay=50)))
+# Start: a soft click and a rising fifth (C4 -> G4). A touch louder than the
+# others, so it's heard even when Bluetooth headphones switch into call mode.
+save("dictation-start", mix(soft_tick(), blip(262, dur=0.09, decay=32, partials=WARM),
+                            blip(392, at=0.035, dur=0.13, decay=26, partials=WARM)), peak=0.8)
+
+# Stop: the same click and a falling fifth (G4 -> C4). Reads as "done", not "error".
+save("dictation-stop", mix(soft_tick(), blip(392, dur=0.09, decay=32, partials=WARM),
+                           blip(262, at=0.04, dur=0.14, decay=24, partials=WARM)), peak=0.6)
+
+# Error or discarded: two low knocks on the same note, like "nuh-uh".
+save("dictation-error", mix(soft_tick(), blip(233, dur=0.08, decay=40, partials=WARM),
+                            offset(soft_tick(), 0.12), blip(233, at=0.12, dur=0.10, decay=34, partials=WARM)), peak=0.6)
