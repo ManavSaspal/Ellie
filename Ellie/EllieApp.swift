@@ -19,6 +19,7 @@ struct EllieApp: App {
         let meetings = MeetingStore()
         let calls = CallWatcher(meetings: meetings)
         calls.start()
+        WhisperServer.appDidLaunch()
         _appState = State(initialValue: AppState())
         _meetings = State(initialValue: meetings)
         _calls = State(initialValue: calls)

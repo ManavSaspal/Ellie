@@ -84,23 +84,31 @@ enum WhisperCLI {
         }
     }
 
-    /// Transcribes 16 kHz mono audio. The audio is written to a temporary
-    /// file only because whisper-cli reads files, and deleted the moment
-    /// Whisper is done, whatever happens.
+    static let threads = min(8, max(4, ProcessInfo.processInfo.activeProcessorCount - 2))
+
+    /// Transcribes 16 kHz mono audio. Whisper's server, with the model
+    /// already loaded, goes first; the audio stays in memory for it. If it
+    /// isn't available, whisper-cli runs once instead: the audio is then
+    /// written to a temporary file only because whisper-cli reads files, and
+    /// deleted the moment Whisper is done, whatever happens.
     ///
-    /// Decodes greedily (one candidate, no beam search): about as accurate
-    /// for short dictations, and quicker.
+    /// Both decode greedily (one candidate, no beam search): about as
+    /// accurate for short dictations, and quicker.
     static func transcribe(samples: [Float], model: URL = WhisperModel.file,
-                           executable: URL? = findExecutable()) async throws -> String {
+                           executable: URL? = findExecutable(),
+                           server: WhisperServer? = .shared) async throws -> String {
         guard let executable else { throw Problem.notInstalled }
         guard FileManager.default.fileExists(atPath: model.path) else { throw Problem.modelMissing }
 
+        let audio = WAV.data(samples: samples)
+        if let server, let text = await server.transcribe(wav: audio) { return tidy(text) }
+        dictationLog.info("whisper: server unavailable, using whisper-cli")
+
         let wav = FileManager.default.temporaryDirectory
             .appendingPathComponent("ellie-\(UUID().uuidString).wav")
-        try WAV.data(samples: samples).write(to: wav, options: .atomic)
+        try audio.write(to: wav, options: .atomic)
         defer { try? FileManager.default.removeItem(at: wav) }
 
-        let threads = min(8, max(4, ProcessInfo.processInfo.activeProcessorCount - 2))
         let result = try await ProcessRunner.run(
             executable,
             arguments: ["-m", model.path, "-f", wav.path, "-l", "hi", "-nt", "-np",
