@@ -50,6 +50,7 @@ struct SettingsView: View {
                     SettingsRow("Speech engine", detail: "Apple's on-device speech recognition. Audio never leaves this Mac.") {
                         Text("Apple").textStyle(.body).foregroundStyle(Color.muted)
                     }
+                    DictationSoundsRow()
                 }
 
                 WritingSection(title: "Cleanup", detail: cleanupDetail) {

@@ -94,17 +94,20 @@ final class AppState {
         guard let speechLocale, session == nil else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             dictation = .problem("Ellie needs microphone access. Turn it on in System Settings > Privacy & Security > Microphone.")
+            DictationSounds.play(.error)
             return
         }
         let session = DictationSession()
         self.session = session
         dictation = .listening
+        DictationSounds.play(.start)
         sessionStart = Task { try await session.start(locale: speechLocale) }
     }
 
     private func stopListening() {
         guard let session, let sessionStart else { return }
         dictation = .transcribing
+        DictationSounds.play(.stop)
         Task {
             do {
                 // If you let go very quickly, the mic may still be starting.
@@ -128,6 +131,7 @@ final class AppState {
             } catch {
                 await session.cancel()
                 dictation = .problem(error.localizedDescription)
+                DictationSounds.play(.error)
             }
             self.session = nil
             self.sessionStart = nil
