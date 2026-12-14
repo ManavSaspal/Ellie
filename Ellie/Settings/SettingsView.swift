@@ -48,11 +48,11 @@ struct SettingsView: View {
                         }
                     }
                     SettingsDivider()
-                    SettingsRow("Speech engine", detail: "Apple's on-device speech recognition. Audio never leaves this Mac.") {
-                        Text("Apple").textStyle(.body).foregroundStyle(Color.muted)
-                    }
+                    SpeechEngineRow()
                     DictationSoundsRow()
                 }
+
+                WritingSection(title: "Languages", detail: "The languages you dictate in.") { LanguagesPicker() }
 
                 WritingSection(title: "Cleanup", detail: cleanupDetail) {
                     CleanupPicker(appState: appState)

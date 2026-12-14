@@ -47,7 +47,7 @@ final class AppState {
     @ObservationIgnored private let messagePreview = MessagePreview()
 
     private var speechLocale: Locale?
-    private var session: DictationSession?
+    private var session: (any SpeechSession)?
     private var sessionStart: Task<Void, Error>?
     private var hotkeyRetry: Task<Void, Never>?
     /// Each dictation gets a number, so a slow one you've moved on from
@@ -155,7 +155,8 @@ final class AppState {
             DictationSounds.play(.error)
             return
         }
-        let session = DictationSession()
+        // Hinglish dictation uses Whisper; English uses Apple's engine.
+        let session: any SpeechSession = Hinglish.isReady ? WhisperSession() : DictationSession()
         self.session = session
         generation += 1
         dictationLog.info("dictation \(self.generation): listening")
@@ -239,6 +240,8 @@ final class AppState {
             guard !Task.isCancelled else { return }
             self?.stopWaiting(for: number, saying: "This is taking a while. It'll be copied when it's ready")
         }
+        // Whisper's text gets its own cleanup (Hinglish), never the English one.
+        let hinglish = (session as? WhisperSession)?.outputStyle
         Task {
             do {
                 // If you let go very quickly, the mic may still be starting.
@@ -265,9 +268,10 @@ final class AppState {
                         // Esc: skip the AI step, keep exactly what you said.
                         keepForLater(raw, because: .discarded, number: number)
                     } else if let chat {
-                        try await deliverAsMessages(raw, to: chat, kind: kind, historyEntry: saved, number: number)
+                        try await deliverAsMessages(raw, to: chat, kind: kind, historyEntry: saved, number: number, hinglish: hinglish)
                     } else {
-                        let text = finishing(try await cleanUp(raw), for: kind)
+                        let cleaned = if let hinglish { await cleanUpHinglish(raw, style: hinglish) } else { try await cleanUp(raw) }
+                        let text = finishing(cleaned, for: kind)
                         dictationLog.info("dictation \(number): cleaned up")
                         lastTranscript = text
                         DictationHistory.shared.update(saved, final: text)
@@ -368,8 +372,9 @@ final class AppState {
 
     /// In a chat app with "Split into messages" on: one dictation becomes
     /// several messages, shown in the preview card (or sent straight away).
-    private func deliverAsMessages(_ raw: String, to chat: (app: NSRunningApplication, name: String), kind: AppKind, historyEntry: DictationHistory.Entry.ID?, number: Int) async throws {
-        let messages = try await splitIntoMessages(raw).map { finishing($0, for: kind) }.filter { !$0.isEmpty }
+    private func deliverAsMessages(_ raw: String, to chat: (app: NSRunningApplication, name: String), kind: AppKind, historyEntry: DictationHistory.Entry.ID?, number: Int, hinglish: HinglishOutputStyle? = nil) async throws {
+        let parts = if let hinglish { MessageChunking.split(await cleanUpHinglish(raw, style: hinglish)) } else { try await splitIntoMessages(raw) }
+        let messages = parts.map { finishing($0, for: kind) }.filter { !$0.isEmpty }
         guard !messages.isEmpty else {
             if isCurrent(number) { dictation = .idle }
             return
