@@ -9,7 +9,7 @@ import SwiftUI
 /// then tints black or white to match the menu bar. The mics live in
 /// Assets.xcassets/MenuBar; the cloud is drawn below.
 enum MenuBarIcon {
-    /// Ellie's face, in outline (a heavier-lined copy of ellie-face-lines).
+    /// Ellie's face, in outline (the same drawing as ellie-face-lines).
     static let idle = icon("menubar-ellie", width: 24, label: "Ellie")
     static let listening = icon("menubar-listening", width: 24, label: "Listening")
     static let thinking = thoughtCloud()
