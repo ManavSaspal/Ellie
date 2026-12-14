@@ -66,7 +66,9 @@ extension Meeting {
             let range = NSRange(line.startIndex..., in: line)
             guard let match = pattern.firstMatch(in: line, range: range) else { return nil }
             func group(_ i: Int) -> String { Range(match.range(at: i), in: line).map { String(line[$0]) } ?? "" }
-            let seconds = (Double(group(2)) ?? 0) * 3600 + (Double(group(3)) ?? 0) * 60 + (Double(group(4)) ?? 0)
+            // Split into steps: as one expression, Xcode 26.6's compiler gives up on it.
+            let hours = Double(group(2)) ?? 0, minutes = Double(group(3)) ?? 0, secs = Double(group(4)) ?? 0
+            let seconds = hours * 3600 + minutes * 60 + secs
             return TranscriptLine(time: seconds, speaker: group(1), text: group(5))
         }
     }
