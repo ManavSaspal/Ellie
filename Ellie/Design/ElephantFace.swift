@@ -13,9 +13,9 @@ struct ElephantFace: View {
     var body: some View {
         ZStack {
             Image("ellie-face-fill").renderingMode(.template).resizable().interpolation(.high)
-                // In dark mode the outline turns cream, so the light blue fill
-                // is toned down to let it stand out.
-                .foregroundStyle(Color.elephantBlue.opacity(colorScheme == .dark ? 0.32 : 1))
+                // In dark mode the outline turns cream, so the fill is a faint
+                // see-through white instead of blue, letting the outline stand out.
+                .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.12) : Color.elephantBlue)
             Image("ellie-face-lines").renderingMode(.template).resizable().interpolation(.high)
                 .foregroundStyle(Color.ink)
         }
