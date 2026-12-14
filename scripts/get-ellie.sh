@@ -50,7 +50,7 @@ xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 
 # 4. Open it.
 open "$DEST"
-say "Ellie is installed and open. Look for the mic icon in your menu bar."
+say "Ellie is installed and open. Look for the elephant face in your menu bar."
 
 if ! command -v claude >/dev/null && [ ! -x "$HOME/.local/bin/claude" ] && [ ! -x /opt/homebrew/bin/claude ]; then
     echo

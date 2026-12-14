@@ -44,7 +44,7 @@ You only do this once.
 First run
 ---------
 
-Ellie lives in the menu bar (the little mic icon at the top right of your screen).
+Ellie lives in the menu bar (the little elephant face at the top right of your screen).
 A short setup walks you through:
 
 - Microphone: so Ellie can hear you.

@@ -38,7 +38,7 @@ If a user asks you to install Ellie, follow these steps in order. You don't need
 3. **Verify.** `pgrep -x Ellie` should print a process id, and `codesign --verify --deep --strict /Applications/Ellie.app` should print nothing.
 4. **Check Claude Code login.** Run `claude auth status`. If it isn't logged in, tell the user to run `claude` and log in. Ellie runs `claude -p` with their own account for cleanup and notes.
 5. **Hand over to the user.** Permissions can only be granted by the user clicking, so tell them:
-   - Ellie's setup window is open (if not: click the mic icon in the menu bar, then Settings, then **Run setup**).
+   - Ellie's setup window is open (if not: click the elephant face in the menu bar, then Settings, then **Run setup**).
    - Grant **Microphone**, **Accessibility** (so Ellie can type into other apps) and **System Audio Recording** (for the other side of calls). Each button in setup opens the right page in System Settings.
    - Then try it: hold the right Option key, say something, let go.
 
