@@ -1,0 +1,133 @@
+name: Xcode build check
+
+on:
+  push:
+    branches: ['check/**']
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label (macos-26 is arm64, macos-26-intel is x64; both have Xcode 26.6)
+        default: macos-26-intel
+        type: choice
+        options: [macos-26-intel, macos-26]
+      xcode:
+        description: Xcode version to select
+        default: '26.6'
+        type: choice
+        options: ['26.6', '26.5', '26.4.1', '26.3', '26.2', '26.1.1', '26.0.1']
+      patch_meeting:
+        description: CI-only workaround for the upstream Meeting.swift:69 type-check timeout (not committed)
+        default: false
+        type: boolean
+
+jobs:
+  build:
+    # arm64 macos-26 runners were not being acquired (capacity), so default to the x64 image.
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 45
+    env:
+      XCODE_APP: /Applications/Xcode_${{ inputs.xcode || '26.6' }}.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+          sw_vers
+          uname -m
+
+      - name: CI-only workaround for Meeting.swift:69 (optional)
+        if: ${{ inputs.patch_meeting }}
+        run: |
+          python3 - <<'PY'
+          p = "Ellie/Meetings/Meeting.swift"
+          s = open(p).read()
+          old = "let seconds = (Double(group(2)) ?? 0) * 3600 + (Double(group(3)) ?? 0) * 60 + (Double(group(4)) ?? 0)"
+          new = ("let h = Double(group(2)) ?? 0, m = Double(group(3)) ?? 0, sec = Double(group(4)) ?? 0\n"
+                 "            let seconds = h * 3600 + m * 60 + sec")
+          assert old in s, "expected line not found"
+          open(p, "w").write(s.replace(old, new))
+          PY
+          git diff
+
+      - name: Build whisper-cli (if the branch has it)
+        # CI-only: bash 3.2 under a UTF-8 locale reads "$VERSION…" (line 28) as a longer
+        # variable name and set -u aborts. The C locale avoids that; the script itself needs "${VERSION}…".
+        env:
+          LC_ALL: C
+        run: |
+          if [ -f scripts/build-whisper.sh ]; then
+            command -v cmake >/dev/null || brew install cmake
+            cmake --version | head -1
+            bash scripts/build-whisper.sh
+            ls -l Ellie/Resources/Whisper/
+          else
+            echo "No scripts/build-whisper.sh on this branch, skipping."
+          fi
+
+      - name: List schemes
+        run: xcodebuild -list -project Ellie.xcodeproj
+
+      - name: Build
+        run: |
+          set -o pipefail
+          if xcodebuild -list -json -project Ellie.xcodeproj | python3 -c 'import json,sys; sys.exit(0 if "Ellie" in json.load(sys.stdin)["project"].get("schemes",[]) else 1)'; then
+            echo "Using scheme Ellie"
+            xcodebuild -project Ellie.xcodeproj -scheme Ellie -configuration Debug \
+              -destination 'platform=macOS' -derivedDataPath build/DD \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build 2>&1 | tee build.log
+          else
+            echo "No Ellie scheme, using -target Ellie"
+            xcodebuild -project Ellie.xcodeproj -target Ellie -configuration Debug \
+              SYMROOT="$PWD/build/sym" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build 2>&1 | tee build.log
+          fi
+
+      - name: Warnings (info only)
+        if: always()
+        run: |
+          [ -f build.log ] || exit 0
+          n=$(grep -E ': warning: ' build.log | sort -u | wc -l | tr -d ' ')
+          echo "Unique compiler warnings: $n"
+          { echo "### Warnings ($n unique)"; echo '```'; grep -E ': warning: ' build.log | sed "s|$PWD/||" | sort -u | head -100; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -E ': warning: ' build.log | sed "s|$PWD/||" | sort -u | head -100 || true
+          echo "--- errors (if any) ---"
+          grep -E ': error: ' build.log | sed "s|$PWD/||" | sort -u | head -100 || true
+
+      - name: Check built app contents
+        run: |
+          app=$(find build -type d -name Ellie.app -path '*Debug*' | head -1)
+          [ -n "$app" ] || { echo "::error::Ellie.app not found"; exit 1; }
+          echo "App: $app"
+          res="$app/Contents/Resources"
+          ls -la "$res"
+          fail=0
+          # Asset catalog
+          if [ -f "$res/Assets.car" ]; then
+            echo "OK Assets.car present"
+            xcrun assetutil --info "$res/Assets.car" > assets.json
+            for set in $(find Ellie -name '*.imageset' -type d | xargs -n1 basename | sed 's/\.imageset$//'); do
+              if grep -q "\"$set\"" assets.json; then echo "OK imageset $set in Assets.car"; else echo "::error::imageset $set missing from Assets.car"; fail=1; fi
+            done
+          else
+            echo "::error::Assets.car missing"; fail=1
+          fi
+          # Sound files that exist in the source tree
+          for wav in $(find Ellie -name '*.wav'); do
+            name=$(basename "$wav")
+            if find "$app/Contents" -name "$name" | grep -q .; then echo "OK $name in app ($(find "$app/Contents" -name "$name"))"; else echo "::error::$name missing from app"; fail=1; fi
+          done
+          # Whisper binary on the whisper branch
+          if [ -f scripts/build-whisper.sh ]; then
+            w=$(find "$app/Contents" -name whisper-cli -type f | head -1)
+            if [ -n "$w" ] && [ -x "$w" ]; then
+              echo "OK whisper-cli at $w (executable)"; file "$w"; otool -L "$w"; codesign -dv "$w" 2>&1 | head -5
+              "$w" --help >/dev/null 2>&1 && echo "OK whisper-cli --help runs" || echo "whisper-cli --help exit code $?"
+            else
+              echo "::error::whisper-cli missing or not executable in app"; ls -l "$w" 2>/dev/null; fail=1
+            fi
+          fi
+          exit $fail
