@@ -1,36 +1,21 @@
 import Foundation
 import Observation
 
-/// Whisper's speech model for Hinglish, one of `WhisperModelTier.all`,
-/// downloaded once into ~/Library/Application Support/Ellie/Models.
+/// Whisper's speech model for Hinglish: about 1 GB, downloaded once into
+/// ~/Library/Application Support/Ellie/Models.
 enum WhisperModel {
+    static let remoteURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin")!
+    static let sizeDescription = "1 GB"
+
     static var folder: URL {
         URL.applicationSupportDirectory.appendingPathComponent("Ellie/Models", isDirectory: true)
     }
+    static var file: URL { folder.appendingPathComponent("ggml-large-v3-q5_0.bin") }
 
-    static func file(for tier: WhisperModelTier) -> URL { folder.appendingPathComponent(tier.fileName) }
-    static func isDownloaded(_ tier: WhisperModelTier) -> Bool { FileManager.default.fileExists(atPath: file(for: tier).path) }
+    static var isDownloaded: Bool { FileManager.default.fileExists(atPath: file.path) }
 
-    /// The model Hinglish uses: the one you picked, else whichever is already
-    /// here (Best first, so anyone who has large-v3 keeps it), else the one
-    /// recommended for this Mac.
-    static var selected: WhisperModelTier {
-        get {
-            if let saved = WhisperModelTier.named(UserDefaults.standard.string(forKey: selectedKey)) { return saved }
-            return WhisperModelTier.all.first(where: isDownloaded) ?? WhisperDeviceCheck.recommended(for: .current())
-        }
-        set { UserDefaults.standard.set(newValue.id, forKey: selectedKey) }
-    }
-    private static let selectedKey = "hinglishModel"
-
-    static var file: URL { file(for: selected) }
-    static var isDownloaded: Bool { isDownloaded(selected) }
-
-    /// Deletes every Hinglish model, except `keeping`.
-    static func remove(keeping: WhisperModelTier? = nil) throws {
-        for tier in WhisperModelTier.all where tier != keeping && isDownloaded(tier) {
-            try FileManager.default.removeItem(at: file(for: tier))
-        }
+    static func remove() throws {
+        if isDownloaded { try FileManager.default.removeItem(at: file) }
     }
 
     enum Problem: LocalizedError {
@@ -48,7 +33,7 @@ enum WhisperModel {
     /// Downloads `url` to a temporary file and, only once it's complete and
     /// checks out, moves it to `destination`. A half-finished download never
     /// ends up where Ellie looks for the model. `progress` gets 0...1.
-    static func download(from url: URL, to destination: URL,
+    static func download(from url: URL = remoteURL, to destination: URL = file,
                          progress: @escaping (Double) -> Void) async throws {
         let watcher = DownloadWatcher()
         let reporter = Task {
@@ -115,34 +100,12 @@ final class HinglishSetup {
     private(set) var isOn = Hinglish.isOn {
         didSet { Hinglish.isOn = isOn }
     }
-    /// The model Hinglish uses (or will, once it's downloaded).
-    private(set) var model = WhisperModel.selected
-    /// The model being downloaded: `model`, or the one you're switching to.
-    /// While switching, the old one keeps working until the new one is here.
-    private(set) var downloading: WhisperModelTier?
-    /// The last model a download was tried for, so Try again retries that one.
-    @ObservationIgnored private var lastAttempt: WhisperModelTier?
-    /// This Mac's memory and free disk, for the recommendation.
-    private(set) var mac = MacProfile.current()
     private(set) var download: Download = WhisperModel.isDownloaded ? .ready : .notDownloaded
     @ObservationIgnored private var task: Task<Void, Never>?
-
-    private init() {
-        dictationLog.info("hinglish: \(self.mac.chip, privacy: .public), \(self.mac.memoryDescription, privacy: .public) memory, model \(self.model.id, privacy: .public)")
-    }
-
-    var recommended: WhisperModelTier {
-        WhisperDeviceCheck.recommended(for: mac, downloaded: WhisperModel.isDownloaded(model) ? model : nil)
-    }
 
     var isDownloading: Bool {
         if case .downloading = download { return true }
         return false
-    }
-
-    /// Reads free disk again (it changes while Ellie is open).
-    func refreshMac() {
-        mac = MacProfile.current()
     }
 
     /// Hinglish on: downloads the model if it isn't here yet. Until it is,
@@ -161,79 +124,36 @@ final class HinglishSetup {
         WhisperServer.shared.stop()
     }
 
-    /// Downloads `tier` (the current model unless you're switching). When a
-    /// switch finishes, the old model is deleted.
-    func startDownload(_ tier: WhisperModelTier? = nil) {
-        let tier = tier ?? model
-        guard !isDownloading else { return }
-        lastAttempt = tier
-        if WhisperModel.isDownloaded(tier) {
-            use(tier)
+    func startDownload() {
+        guard !isDownloading, !WhisperModel.isDownloaded else {
+            if WhisperModel.isDownloaded { download = .ready }
             return
         }
-        refreshMac()
-        if let problem = WhisperDeviceCheck.diskProblem(tier, on: mac) {
-            download = .failed(problem)
-            return
-        }
-        downloading = tier
         download = .downloading(0)
-        dictationLog.info("hinglish: \(tier.id, privacy: .public) model download started")
+        dictationLog.info("hinglish: model download started")
         task = Task {
             do {
-                try await WhisperModel.download(from: tier.remoteURL, to: WhisperModel.file(for: tier)) { [weak self] fraction in
+                try await WhisperModel.download { [weak self] fraction in
                     if case .downloading = self?.download { self?.download = .downloading(fraction) }
                 }
-                // Cancelled (or you picked another) right as it finished: leave it.
-                guard !Task.isCancelled else { return }
-                dictationLog.info("hinglish: \(tier.id, privacy: .public) model downloaded")
-                downloading = nil
-                use(tier)
+                download = .ready
+                dictationLog.info("hinglish: model downloaded")
+                WhisperServer.shared.warmUp()
             } catch {
-                // cancelDownload() already tidied up.
-                guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
-                downloading = nil
-                dictationLog.error("hinglish: model download failed: \(error.localizedDescription, privacy: .public)")
-                download = .failed(error.localizedDescription)
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    download = .notDownloaded
+                } else {
+                    dictationLog.error("hinglish: model download failed: \(error.localizedDescription, privacy: .public)")
+                    download = .failed(error.localizedDescription)
+                }
             }
         }
-    }
-
-    /// After a failed download: tries the same model again.
-    func retry() {
-        isOn = true
-        startDownload(lastAttempt)
-    }
-
-    /// From "Choose another": switches to `tier`, downloading it first if needed.
-    func choose(_ tier: WhisperModelTier) {
-        guard tier != downloading else { return }
-        if isDownloading { cancelDownload() }
-        if WhisperModel.isDownloaded(model) {
-            startDownload(tier)   // the current one keeps working meanwhile
-        } else {
-            model = tier
-            WhisperModel.selected = tier
-            startDownload()
-        }
-    }
-
-    /// `tier` is downloaded: Hinglish uses it from now on, and any other model goes.
-    private func use(_ tier: WhisperModelTier) {
-        let switched = tier != model
-        model = tier
-        WhisperModel.selected = tier
-        try? WhisperModel.remove(keeping: tier)
-        download = .ready
-        if switched { WhisperServer.shared.stop() }
-        WhisperServer.shared.warmUp()
     }
 
     func cancelDownload() {
         task?.cancel()
         task = nil
-        downloading = nil
-        download = WhisperModel.isDownloaded(model) ? .ready : .notDownloaded
+        download = .notDownloaded
     }
 
     /// Deletes the model to free up the space, and goes back to English only.
