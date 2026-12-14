@@ -87,6 +87,9 @@ enum WhisperCLI {
     /// Transcribes 16 kHz mono audio. The audio is written to a temporary
     /// file only because whisper-cli reads files, and deleted the moment
     /// Whisper is done, whatever happens.
+    ///
+    /// Decodes greedily (one candidate, no beam search): about as accurate
+    /// for short dictations, and quicker.
     static func transcribe(samples: [Float], model: URL = WhisperModel.file,
                            executable: URL? = findExecutable()) async throws -> String {
         guard let executable else { throw Problem.notInstalled }
@@ -101,7 +104,7 @@ enum WhisperCLI {
         let result = try await ProcessRunner.run(
             executable,
             arguments: ["-m", model.path, "-f", wav.path, "-l", "hi", "-nt", "-np",
-                        "-t", String(threads), "--prompt", prompt],
+                        "-t", String(threads), "-bs", "1", "-bo", "1", "--prompt", prompt],
             input: "",
             workingDirectory: FileManager.default.temporaryDirectory,
             timeout: .seconds(180)
