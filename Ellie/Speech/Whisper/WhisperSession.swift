@@ -43,6 +43,8 @@ final class WhisperSession: SpeechSession {
             return samples
         }
         try mic.start(format: format, into: continuation)
+        // If the model was unloaded after a quiet spell, load it while you talk.
+        WhisperServer.shared.warmUp()
     }
 
     /// Stops the mic and returns what Whisper heard, in the chosen output style.

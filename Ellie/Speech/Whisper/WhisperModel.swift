@@ -113,6 +113,7 @@ final class HinglishSetup {
     func turnOn() {
         isOn = true
         startDownload()
+        WhisperServer.shared.warmUp()
     }
 
     /// Back to English only. The model stays, so switching back is instant;
@@ -120,6 +121,7 @@ final class HinglishSetup {
     func turnOff() {
         isOn = false
         if isDownloading { cancelDownload() }
+        WhisperServer.shared.stop()
     }
 
     func startDownload() {
@@ -136,6 +138,7 @@ final class HinglishSetup {
                 }
                 download = .ready
                 dictationLog.info("hinglish: model downloaded")
+                WhisperServer.shared.warmUp()
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     download = .notDownloaded
