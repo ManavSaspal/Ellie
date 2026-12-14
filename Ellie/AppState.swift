@@ -240,7 +240,10 @@ final class AppState {
                 let saved = raw.isEmpty ? nil : DictationHistory.shared.add(original: raw, final: raw, app: chat?.name ?? appName)
                 do {
                     if raw.isEmpty {
-                        if isCurrent(number) { dictation = .idle }
+                        if isCurrent(number) {
+                            dictation = .idle
+                            if discarded.contains(number) { pill?.showNotice("Cancelled") }
+                        }
                     } else if discarded.contains(number) {
                         // Esc: skip the AI step, keep exactly what you said.
                         keepForLater(raw, because: .discarded, number: number)
@@ -294,7 +297,7 @@ final class AppState {
 
         var message: String {
             switch self {
-            case .discarded: "Discarded. Copied, ⌘V to paste"
+            case .discarded: "Transcript cancelled"
             case .noTextBox: "No text box. Copied, ⌘V to paste"
             case .switchedApps: "You switched apps. Copied, ⌘V to paste"
             case .ready: "Your dictation is ready. ⌘V to paste"
@@ -330,7 +333,13 @@ final class AppState {
         TextInserter.copy(text)
         // Esc already played the error sound. A late arrival is good news, not an error.
         if reason != .discarded && reason != .ready { DictationSounds.play(.error) }
-        pill?.showNotice(reason.message)
+        if reason == .discarded {
+            // Like Wispr: a few seconds to change your mind. Undo types it where your cursor is.
+            pill?.showNotice(reason.message, action: ("Undo", { Task { await TextInserter.insert(text) } }),
+                             for: .seconds(5))
+        } else {
+            pill?.showNotice(reason.message)
+        }
     }
 
     // MARK: Split into messages

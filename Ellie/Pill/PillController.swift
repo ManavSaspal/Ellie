@@ -10,7 +10,7 @@ import SwiftUI
 final class PillController {
     private let panel: NSPanel
     private let pillView = NSHostingView(rootView: PillView(state: .listening))
-    private let noticeView = NSHostingView(rootView: PillNoticeView(text: ""))
+    private let noticeView = FirstClickHostingView(rootView: PillNoticeView(text: ""))
     private var noticeTimer: Task<Void, Never>?
     /// Bigger than the capsule itself, so its shadow has room.
     private let size = CGSize(width: 160, height: 64)
@@ -42,6 +42,7 @@ final class PillController {
         switch state {
         case .listening, .transcribing:
             noticeTimer?.cancel()
+            panel.ignoresMouseEvents = true
             pillView.rootView = PillView(state: state)
             if panel.contentView !== pillView {
                 isShowing = false
@@ -54,9 +55,24 @@ final class PillController {
     }
 
     /// Shows a short message for a few seconds, then fades away.
-    func showNotice(_ text: String, for duration: Duration = .seconds(3)) {
+    /// With `action`, the message gets a button (like Undo) that runs it and
+    /// closes the message. The panel then takes clicks, without bringing
+    /// Ellie forward, so your cursor stays where it was.
+    func showNotice(_ text: String, action: (title: String, run: () -> Void)? = nil,
+                    for duration: Duration = .seconds(3)) {
         noticeTimer?.cancel()
-        noticeView.rootView = PillNoticeView(text: text)
+        let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        noticeView.rootView = PillNoticeView(
+            text: text,
+            actionTitle: action?.title,
+            action: action.map { action in { [weak self] in
+                action.run()
+                self?.noticeTimer?.cancel()
+                self?.hide()
+            } },
+            seconds: seconds
+        )
+        panel.ignoresMouseEvents = action == nil
         let width = max(size.width, noticeView.fittingSize.width + 24)
         panel.contentView = noticeView
         isShowing = false
@@ -100,4 +116,11 @@ final class PillController {
             MainActor.assumeIsolated { done?() }
         }
     }
+}
+
+/// Takes a click even though the pill never becomes the active window, so a
+/// button like Undo works on the first click and your cursor stays in the
+/// app you were typing in.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
