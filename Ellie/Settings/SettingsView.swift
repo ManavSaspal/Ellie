@@ -20,9 +20,13 @@ struct SettingsView: View {
     @State private var editingTemplate = false
     @State private var problem: String?
 
+    /// Set when Settings is a page in Ellie's window: shows a Home button to go back.
+    var onHome: (() -> Void)? = nil
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                if let onHome { HomeButton(action: onHome) }
                 Text("Settings")
                     .font(EllieFonts.halant(38))
                     .tracking(-1.4)
@@ -141,10 +145,13 @@ struct SettingsView: View {
                     .foregroundStyle(Color.muted)
             }
             .toggleStyle(.switch)
+            .frame(maxWidth: onHome == nil ? nil : 640, alignment: .leading)
             .padding(32)
+            .padding(.top, onHome == nil ? 0 : 24)   // clear of the window's traffic-light buttons
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
-        .frame(width: 640, height: 720)
+        .frame(width: onHome == nil ? 640 : nil, height: onHome == nil ? 720 : nil)
         .background(Color.canvas)
         .sheet(isPresented: $editingTemplate) { TemplateEditor() }
         .task { await refreshClaude() }

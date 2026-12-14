@@ -215,7 +215,7 @@ extension View {
 /// They live in Assets.xcassets/Doodles as template images, so they take
 /// whatever color the view gives them (`.foregroundStyle`).
 enum Doodle: String {
-    case back, calendar, clock, close, more, search, sparkle, stop, template, tick, transcript
+    case back, calendar, clock, close, more, search, settings, sparkle, stop, template, tick, transcript
 }
 
 /// One doodled icon at a given size. `DoodleIcon(.search, size: 15)`

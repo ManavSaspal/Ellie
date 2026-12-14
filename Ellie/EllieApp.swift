@@ -7,6 +7,7 @@ import SwiftUI
 // and only appears while the main window is open.
 @main
 struct EllieApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var appState: AppState
     @State private var meetings: MeetingStore
     @State private var calls: CallWatcher
@@ -35,7 +36,7 @@ struct EllieApp: App {
         }
 
         Window("Ellie", id: "main") {
-            MainWindow()
+            MainWindow(appState: appState)
                 .environment(meetings)
         }
         .defaultSize(width: 900, height: 680)
@@ -82,10 +83,12 @@ private struct MenuBarLabel: View {
     var body: some View {
         Image(nsImage: icon)
             .onAppear {
-                calls.openMainWindow = {
+                let open = {
                     openWindow(id: "main")
                     NSApp.activate()
                 }
+                calls.openMainWindow = open
+                AppDelegate.registerMainWindowOpener(open)
             }
     }
 }

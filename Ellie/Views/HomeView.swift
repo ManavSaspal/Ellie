@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(MeetingStore.self) private var store
     @Binding var editingTemplate: Bool
+    @Binding var showingSettings: Bool
     @State private var searchText = ""
 
     var body: some View {
@@ -16,7 +17,8 @@ struct HomeView: View {
                 onOpen: { store.selectedID = $0 },
                 onStart: { store.startMeeting() },
                 onTrash: { store.moveToTrash($0) },
-                onTemplate: { editingTemplate = true }
+                onTemplate: { editingTemplate = true },
+                onSettings: { showingSettings = true }
             )
             // Recent dictations, below the meetings.
             DictationHistorySection()
@@ -40,6 +42,7 @@ struct HomeContent: View {
     var onStart: () -> Void = {}
     var onTrash: (String) -> Void = { _ in }
     var onTemplate: () -> Void = {}
+    var onSettings: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -109,6 +112,16 @@ struct HomeContent: View {
             }
             .buttonStyle(.plain)
             .help("Notes template")
+
+            Button(action: onSettings) {
+                DoodleIcon(.settings, size: 16)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 38, height: 38)
+                    .background(Color.surface, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Settings")
 
             if activeID == nil {
                 Button(action: onStart) {

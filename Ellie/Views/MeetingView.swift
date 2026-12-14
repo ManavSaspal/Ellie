@@ -141,22 +141,8 @@ struct MeetingPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onHome) {
-                HStack(spacing: 4) {
-                    DoodleIcon(.back, size: 14)
-                    Text("Home")
-                }
-                .font(EllieFonts.geist(12.5, weight: 500))
-                .foregroundStyle(Color.ink)
-                .padding(.leading, 8)
-                .padding(.trailing, 12)
-                .frame(height: 30)
-                .background(Color.surface, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut("[", modifiers: .command)
-            .padding(.bottom, 16)
+            HomeButton(action: onHome)
+                .padding(.bottom, 16)
 
             Group {
                 if staticText {
