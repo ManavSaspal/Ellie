@@ -244,6 +244,19 @@ struct CallPromptView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 22))
+        // A clear way out, same as "Not now".
+        .overlay(alignment: .topTrailing) {
+            Button(action: onDismiss) {
+                DoodleIcon(.close, size: 12)
+                    .foregroundStyle(Color.muted)
+                    .frame(width: 24, height: 24)
+                    .background(Color.ink.opacity(0.06), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close")
+            .padding(8)
+        }
         // The shadow goes on the card's shape only, so text and buttons inside stay crisp.
         .background(
             RoundedRectangle(cornerRadius: EllieRadius.card, style: .continuous)
