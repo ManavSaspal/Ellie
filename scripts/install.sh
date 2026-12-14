@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+./scripts/ensure-whisper.sh   # Hinglish's speech engine, built once
+
 echo "Building Ellie (Release)…"
 xcodebuild -project Ellie.xcodeproj -scheme Ellie -configuration Release \
     -derivedDataPath build -allowProvisioningUpdates build \
