@@ -26,3 +26,6 @@ design-handoff/
 
 # Private notes for Claude Code, kept on this Mac only
 CLAUDE.md
+
+# Whisper engine, built by scripts/build-whisper.sh
+Ellie/Resources/Whisper/

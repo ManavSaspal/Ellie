@@ -63,6 +63,7 @@ Requires Xcode 26.
 
 - **Run from Xcode:** open `Ellie.xcodeproj`, press Cmd+R. Quit the installed Ellie first, or both will react to the dictation key and your words get typed twice.
 - **Install your own build:** `./scripts/install.sh` builds Release and puts it in `/Applications`.
+- **Hinglish:** its speech engine (whisper.cpp) is built once by `scripts/build-whisper.sh`, which `install.sh` and `package.sh` run for you. It needs `brew install cmake`; without it the build still works, just without Hinglish.
 - **Make a zip to send by hand:** `./scripts/package.sh` makes `build/share/Ellie-<version>-<date>.zip` with the plain-language guide ([INSTALL.md](INSTALL.md)) inside.
 - **Publish an update:** commit, then `./scripts/release.sh`. It pushes `main` and creates a GitHub release with `Ellie.zip`, which is what the install line downloads.
 
