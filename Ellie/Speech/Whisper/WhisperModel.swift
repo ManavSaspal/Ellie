@@ -7,6 +7,29 @@ enum WhisperModel {
     static let remoteURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin")!
     static let sizeDescription = "1 GB"
 
+    /// Free space needed to download it: the model plus some headroom.
+    static let neededFreeSpace: Int64 = 2_100_000_000
+
+    /// Best on Macs with 16 GB of memory or more: the model takes about
+    /// 1–1.5 GB while you dictate (and is let go of a minute later).
+    static var hasPlentyOfMemory: Bool {
+        ProcessInfo.processInfo.physicalMemory >= 15_500_000_000   // "16 GB" Macs report a little under 16 GiB
+    }
+
+    /// This Mac's memory, for the note in Languages, like "8 GB".
+    static var memoryDescription: String {
+        "\(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB"
+    }
+
+    /// Why the download can't fit right now, if it can't.
+    static func notEnoughSpace() -> String? {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        guard let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                .volumeAvailableCapacityForImportantUsage, free < neededFreeSpace else { return nil }
+        let gb = { (bytes: Int64) in String(format: "%.1f GB", Double(bytes) / 1_000_000_000) }
+        return "Needs \(gb(neededFreeSpace)) free, this Mac has \(gb(free)). Free up some space and try again."
+    }
+
     static var folder: URL {
         URL.applicationSupportDirectory.appendingPathComponent("Ellie/Models", isDirectory: true)
     }
@@ -127,6 +150,11 @@ final class HinglishSetup {
     func startDownload() {
         guard !isDownloading, !WhisperModel.isDownloaded else {
             if WhisperModel.isDownloaded { download = .ready }
+            return
+        }
+        // Stop before starting, rather than failing halfway through.
+        if let problem = WhisperModel.notEnoughSpace() {
+            download = .failed(problem)
             return
         }
         download = .downloading(0)

@@ -20,6 +20,7 @@ struct LanguagesPicker: View {
                          sample: "Kal ki meeting Monday ko shift kar dete hain.")
                 }
             }
+            memoryNote
             status
             if setup.isOn {
                 VStack(alignment: .leading, spacing: 6) {
@@ -83,6 +84,19 @@ struct LanguagesPicker: View {
 }
 
 /// WhatsApp Roman, Devanagari or As spoken.
+extension LanguagesPicker {
+    /// One model for everyone, with an honest note about memory.
+    @ViewBuilder var memoryNote: some View {
+        if WhisperModel.hasPlentyOfMemory {
+            Text("Hinglish is recommended for Macs with 16 GB+ memory. It uses about 1–1.5 GB while you dictate.")
+                .textStyle(.snippet).foregroundStyle(Color.muted)
+        } else {
+            Text("Heads up: Hinglish is recommended for Macs with 16 GB+ memory, and this one has \(WhisperModel.memoryDescription). It uses about 1–1.5 GB while you dictate, so other apps may slow down for a moment.")
+                .textStyle(.snippet).foregroundStyle(Color.ink)
+        }
+    }
+}
+
 struct HinglishOutputStylePicker: View {
     @State private var style = HinglishOutputStyle.saved
 
